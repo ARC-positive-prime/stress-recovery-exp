@@ -33,7 +33,7 @@ from image_viewing import run_task as run_images
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
-IMAGE_SET      = "negative"   # "positive" | "negative" | "neutral"
+IMAGE_SET      = "sham"       # "positive" | "negative" | "neutral" | "sham"
 BLANK_DURATION   = 5 * 60     # seconds of blank screen after image viewing
 BASELINE_DURATION = 2 * 60   # seconds of blank screen at the start (baseline)
 RUN_PRACTICE_TRIALS = True   # set False to skip practice trials for MIST and both Task-Switch blocks

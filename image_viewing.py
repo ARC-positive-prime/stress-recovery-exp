@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import hashlib
 import logging
 import os
 import random
@@ -38,8 +39,20 @@ _IMAGE_SETS = {
         "categories": ["anger", "disgust", "fear", "sadness"],
     },
     "neutral": {
-        "base_dir":   Path(r"C:\Users\ARCLP\Documents\Image dataset\GAPED\N"),
-        "categories": None,   # flat folder — no subdirectories
+        # Combined pool: GAPED/N (89 usable images) + manually-curated OASIS
+        # neutral subset (96 images) — see doc/neutral_image_supplementation.md.
+        # Pooled evenly across the two sources by the existing category logic.
+        "base_dir":   None,
+        "categories": {
+            "gaped": Path(r"C:\Users\ARCLP\Documents\Image dataset\GAPED\N"),
+            "oasis": Path(r"C:\Users\ARCLP\Documents\Image dataset\OASIS_database_2016\images_neutral_filtered_manual_filtered"),
+        },
+    },
+    "sham": {
+        # Block/mosaic-scrambled images pooled evenly from positive/negative/neutral.
+        # Generate with generate_sham_images.py before selecting this condition.
+        "base_dir":   Path("sham_images"),
+        "categories": ["positive", "negative", "neutral"],
     },
 }
 
@@ -50,6 +63,11 @@ IMAGE_DURATION  = 2.5   # seconds each image is shown
 ISI_DURATION    = 0.0   # seconds blank screen between images
 
 VIEWING_PHASE_DURATION = 5 * 60   # 5 minutes in seconds
+
+# Fixed seed for selecting *which* images make up the sequence — every
+# participant is shown the same set of images. Do not change once data
+# collection has started, or the set will shift for later participants.
+IMAGE_SELECTION_SEED = 20240101
 
 # Accepted image extensions
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
@@ -127,9 +145,18 @@ class DataWriter:
 # Image pool helpers
 # ---------------------------------------------------------------------------
 
-def _collect_images(base_dir: Path, categories: list[str] | None) -> dict[str, list[Path]]:
+def _collect_images(
+    base_dir: Path | None,
+    categories: list[str] | dict[str, Path] | None,
+) -> dict[str, list[Path]]:
     """Return a dict mapping category → sorted list of image paths.
-    When categories is None the base_dir is treated as a flat folder (no subdirs).
+
+    - categories is None: base_dir is treated as a flat folder (no subdirs).
+    - categories is a list[str]: each is a subfolder name under base_dir.
+    - categories is a dict[str, Path]: each value is an independent, already-
+      absolute directory (used to pool sources that live outside a shared
+      base_dir, e.g. combining GAPED and OASIS folders under one "neutral"
+      condition).
     """
     pool: dict[str, list[Path]] = {}
     if categories is None:
@@ -141,6 +168,18 @@ def _collect_images(base_dir: Path, categories: list[str] | None) -> dict[str, l
             raise ValueError(f"No images found in {base_dir}")
         pool["_flat"] = images
         logging.info("Flat folder '%s': %d images found.", base_dir, len(images))
+    elif isinstance(categories, dict):
+        for name, cat_dir in categories.items():
+            if not cat_dir.is_dir():
+                raise FileNotFoundError(f"Category directory not found: {cat_dir}")
+            images = sorted(
+                p for p in cat_dir.iterdir()
+                if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
+            )
+            if not images:
+                raise ValueError(f"No images found in {cat_dir}")
+            pool[name] = images
+            logging.info("Category '%s' (%s): %d images found.", name, cat_dir, len(images))
     else:
         for cat in categories:
             cat_dir = base_dir / cat
@@ -157,20 +196,23 @@ def _collect_images(base_dir: Path, categories: list[str] | None) -> dict[str, l
     return pool
 
 
-def _build_even_sequence(
+def _build_fixed_sequence(
     pool: dict[str, list[Path]],
     image_duration: float,
     isi_duration: float,
     total_duration: float,
 ) -> list[tuple[str, Path]]:
     """
-    Build a randomised sequence drawing equally from each category.
+    Build the deterministic *set* of (category, path) trials that every
+    participant will see, drawing equally from each category.
 
-    The sequence is long enough to fill `total_duration` seconds.  If the
-    pool is exhausted before that, it is reshuffled and reused.
-
-    Returns a list of (category, path) tuples.
+    Uses a fixed seed (IMAGE_SELECTION_SEED) — independent of the global
+    `random` module state and of participant identity — so the selection
+    (including which images get reused if the pool is smaller than needed)
+    is identical across participants and across runs. Order is intentionally
+    NOT randomised here; see `_order_for_participant`.
     """
+    rng = random.Random(IMAGE_SELECTION_SEED)
     trial_duration = image_duration + isi_duration
     n_trials_needed = int(total_duration / trial_duration) + 2  # slight over-estimate
 
@@ -183,21 +225,40 @@ def _build_even_sequence(
 
     def _refill(cat: str) -> None:
         items = list(pool[cat])
-        random.shuffle(items)
+        rng.shuffle(items)
         remaining[cat].extend(items)
 
     while len(sequence) < n_trials_needed:
         # Build one "round": n_per_cat images from each category
-        round_items: list[tuple[str, Path]] = []
         for cat in pool:
             for _ in range(n_per_cat):
                 if not remaining[cat]:
                     _refill(cat)
-                round_items.append((cat, remaining[cat].pop()))
-        random.shuffle(round_items)
-        sequence.extend(round_items)
+                sequence.append((cat, remaining[cat].pop()))
 
     return sequence
+
+
+def _participant_seed(participant_id: str) -> int:
+    """
+    Deterministic seed derived from participant_id. Uses SHA-256 rather than
+    Python's built-in hash() because str hashing is salted per-process by
+    default — the same participant_id would otherwise yield a different seed
+    (and thus a different image order) on every run.
+    """
+    digest = hashlib.sha256(participant_id.encode("utf-8")).hexdigest()
+    return int(digest, 16) % (2**32)
+
+
+def _order_for_participant(
+    sequence: list[tuple[str, Path]],
+    participant_id: str,
+) -> list[tuple[str, Path]]:
+    """Shuffle the fixed sequence into a participant-specific but reproducible order."""
+    rng = random.Random(_participant_seed(participant_id))
+    ordered = list(sequence)
+    rng.shuffle(ordered)
+    return ordered
 
 
 # ---------------------------------------------------------------------------
@@ -333,11 +394,12 @@ def run_task(
     image_set: str = IMAGE_SET,
 ) -> None:
     """Run the image viewing + rest phases on an existing window. Does not close the window."""
-    cfg      = _IMAGE_SETS[image_set]
-    pool     = _collect_images(cfg["base_dir"], cfg["categories"])
-    sequence = _build_even_sequence(pool, IMAGE_DURATION, ISI_DURATION, VIEWING_PHASE_DURATION)
+    cfg            = _IMAGE_SETS[image_set]
+    pool           = _collect_images(cfg["base_dir"], cfg["categories"])
+    fixed_sequence = _build_fixed_sequence(pool, IMAGE_DURATION, ISI_DURATION, VIEWING_PHASE_DURATION)
+    sequence       = _order_for_participant(fixed_sequence, participant_id)
     logging.info(
-        "Image sequence: %d images, set=%s (%.1f s budget).",
+        "Image sequence: %d images, set=%s (%.1f s budget), participant-ordered.",
         len(sequence), image_set, VIEWING_PHASE_DURATION,
     )
     sender = TriggerSender()
@@ -369,7 +431,8 @@ def main() -> None:
 
     # --- Load image pool ---
     pool = _collect_images(IMAGE_BASE_DIR, CATEGORIES)
-    sequence = _build_even_sequence(pool, IMAGE_DURATION, ISI_DURATION, VIEWING_PHASE_DURATION)
+    fixed_sequence = _build_fixed_sequence(pool, IMAGE_DURATION, ISI_DURATION, VIEWING_PHASE_DURATION)
+    sequence = _order_for_participant(fixed_sequence, participant_id)
     logging.info(
         "Sequence built: %d images total (%.1f s budget, %.1f s per trial).",
         len(sequence),

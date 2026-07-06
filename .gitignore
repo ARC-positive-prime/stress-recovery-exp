@@ -1,5 +1,6 @@
 # Data / logs
 /data
+/sham_images
 *.log
 
 # Python
