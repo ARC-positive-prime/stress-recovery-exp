@@ -32,7 +32,7 @@ from psychopy.hardware import keyboard
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
-N_PRACTICE_PURE   = 0    # practice trials per pure-task block
+N_PRACTICE_PURE   = 0    # practicehv trials per pure-task block
 N_PURE_TRIALS     = 0   # experimental trials per pure block (parity + magnitude = 64 total)
 N_PRACTICE_MIXED  = 8   # practice trials before mixed blocks
 N_MIXED_TRIALS    = 50   # trials per mixed experimental block
@@ -81,7 +81,7 @@ INSTRUCT_GENERAL = """\
 TASK SWITCHING TEST
 
 On each trial a digit (1, 2, 3, 4, 6, 7, 8, or 9) appears on screen.
-A cue tells you which judgment to make:
+A coloured cue tells you which judgment to make:
 
   PARITY ?     Is the digit  Odd  or  Even?
   MAGNITUDE ?  Is the digit  Lower than 5  or  Bigger than 5?
@@ -139,7 +139,7 @@ INSTRUCT_MIXED_PRACTICE = """\
 PRACTICE  —  MIXED TASK
 
 Both PARITY and MAGNITUDE trials will now appear randomly.
-Watch the cue on every trial!
+Watch the coloured cue on every trial!
 
   ←  Odd / Lower than 5          Even / Bigger than 5  →
 
@@ -149,7 +149,7 @@ INSTRUCT_MIXED = """\
 MIXED TASK  —  Block {{block}} of {{total}}
 
 Both PARITY and MAGNITUDE trials appear randomly.
-Watch the cue on every trial!
+Watch the coloured cue on every trial!
 
   ←  Odd / Lower than 5          Even / Bigger than 5  →
 
@@ -277,12 +277,8 @@ def run_trial(
     stims:  dict,
     kb:     keyboard.Keyboard,
     trial:  Trial,
-) -> tuple[Optional[str], float, bool, str]:
-    """Execute one trial.  Returns (response_key, rt, timed_out, onset_time).
-
-    onset_time is a wall-clock ISO timestamp (for cross-file alignment), not
-    the relative PsychoPy clock used internally for the response deadline.
-    """
+) -> tuple[Optional[str], float, bool, float]:
+    """Execute one trial.  Returns (response_key, rt, timed_out, onset_time)."""
 
     # Blank ITI
     win.flip()
@@ -320,11 +316,10 @@ def run_trial(
     win.callOnFlip(kb.clock.reset)
     kb.clearEvents()
     win.flip()
-    onset_clock_time = core.getTime()
-    onset_time = datetime.datetime.now().isoformat(timespec="milliseconds")
+    onset_time = core.getTime()
 
     # Response collection — redraw each frame so display stays live
-    deadline  = onset_clock_time + TARGET_TIMEOUT
+    deadline  = onset_time + TARGET_TIMEOUT
     response  = None
     rt        = TARGET_TIMEOUT
 
@@ -423,7 +418,7 @@ def run_block(
                 "timed_out":           int(timed_out),
                 "is_switch":           "" if trial.is_switch is None else int(trial.is_switch),
                 "congruent":           trial.congruent,
-                "trial_onset_time":    onset_time,
+                "trial_onset_time":    round(onset_time, 4),
             })
 
     sender.send(TRIGGERS["block_end"])
@@ -442,14 +437,26 @@ def show_break(win: visual.Window, stims: dict, done: int, total: int) -> None:
 
 # ── Entry point ───────────────────────────────────────────────────────────────
 
-def run_task(
-    win: visual.Window,
-    kb: keyboard.Keyboard,
-    participant_id: str,
-    session: str,
-    skip_practice: bool = SKIP_PRACTICE,
-) -> None:
-    """Run the full task-switching test on an existing window. Does not close the window."""
+def main() -> None:
+    logging.basicConfig(level=logging.DEBUG, format="%(levelname)s: %(message)s")
+
+    # Participant dialog
+    info = {"Participant ID": "", "Session": "1"}
+    dlg  = gui.DlgFromDict(info, title="Task-Switching Test", order=["Participant ID", "Session"])
+    if not dlg.OK:
+        core.quit()
+
+    participant_id = info["Participant ID"].strip() or "test"
+    session        = info["Session"].strip()
+
+    # Window
+    win = visual.Window(
+        size=SCREEN_SIZE, fullscr=FULLSCREEN, color="grey",
+        units="norm", monitor="testMonitor", screen=0,
+    )
+    win.mouseVisible = False
+
+    kb     = keyboard.Keyboard()
     sender = TriggerSender(LSL_STREAM_NAME)
     writer = DataWriter(participant_id, session)
 
@@ -483,7 +490,7 @@ def run_task(
 
         # ── Pure parity ───────────────────────────────────────────────────
         if N_PURE_TRIALS > 0 or N_PRACTICE_PURE > 0:
-            if not skip_practice and N_PRACTICE_PURE > 0:
+            if not SKIP_PRACTICE and N_PRACTICE_PURE > 0:
                 show_instruct(win, stims, INSTRUCT_PURE_PARITY_PRACTICE)
                 run_block(win, sender, writer, stims, kb,
                           make_pure_sequence("parity", N_PRACTICE_PURE),
@@ -498,7 +505,7 @@ def run_task(
 
         # ── Pure magnitude ────────────────────────────────────────────────
         if N_PURE_TRIALS > 0 or N_PRACTICE_PURE > 0:
-            if not skip_practice and N_PRACTICE_PURE > 0:
+            if not SKIP_PRACTICE and N_PRACTICE_PURE > 0:
                 show_instruct(win, stims, INSTRUCT_PURE_MAGNITUDE_PRACTICE)
                 run_block(win, sender, writer, stims, kb,
                           make_pure_sequence("magnitude", N_PRACTICE_PURE),
@@ -512,7 +519,7 @@ def run_task(
                           "pure_magnitude", 1, TRIGGERS["block_start_pure_magnitude"])
 
         # ── Mixed blocks ──────────────────────────────────────────────────
-        if not skip_practice and N_PRACTICE_MIXED > 0:
+        if not SKIP_PRACTICE and N_PRACTICE_MIXED > 0:
             show_instruct(win, stims, INSTRUCT_MIXED_PRACTICE)
             seq, _ = make_mixed_sequence(N_PRACTICE_MIXED)
             run_block(win, sender, writer, stims, kb, seq,
@@ -537,29 +544,6 @@ def run_task(
         logging.exception("Unhandled error in task_switch")
     finally:
         writer.close()
-
-
-def main() -> None:
-    logging.basicConfig(level=logging.DEBUG, format="%(levelname)s: %(message)s")
-
-    info = {"Participant ID": "", "Session": "1"}
-    dlg  = gui.DlgFromDict(info, title="Task-Switching Test", order=["Participant ID", "Session"])
-    if not dlg.OK:
-        core.quit()
-
-    participant_id = info["Participant ID"].strip() or "test"
-    session        = info["Session"].strip()
-
-    win = visual.Window(
-        size=SCREEN_SIZE, fullscr=FULLSCREEN, color="grey",
-        units="norm", monitor="testMonitor", screen=0,
-    )
-    win.mouseVisible = False
-    kb = keyboard.Keyboard()
-
-    try:
-        run_task(win, kb, participant_id, session)
-    finally:
         win.close()
         core.quit()
 
