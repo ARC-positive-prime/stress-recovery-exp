@@ -1,0 +1,18 @@
+# Data / logs
+/data
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Virtual environment
+.venv/
+
+# Linting / tooling caches
+.ruff_cache/
+
+# OS cruft
+.DS_Store
+Thumbs.db

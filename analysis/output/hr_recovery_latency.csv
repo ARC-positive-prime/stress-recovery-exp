@@ -1,0 +1,4 @@
+condition,baseline_hr_bpm,peak_hr_bpm,peak_elapsed_min,mist_end_elapsed_min,recovered,recovery_elapsed_min,time_to_recover_from_mist_end_min,time_to_recover_from_peak_min,recovery_phase,decline_rate_bpm_per_min
+neutral,74.90833333333333,84.43333333333334,2.53395,7.53845,True,17.467283333333334,9.928833333333333,14.933333333333334,Blank screen (300 s),0.6378348214285718
+positive,79.21666666666667,82.85,2.8725,7.962516666666667,True,7.9725,0.009983333333334106,5.1,Task-Switch (post-stress),0.7124183006535934
+negative,77.725,80.85,6.88495,6.892133333333334,True,7.751616666666666,0.8594833333333327,0.8666666666666667,Task-Switch (post-stress),3.605769230769231

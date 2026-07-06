@@ -1,0 +1,9 @@
+Use 64 channel EEG
+
+neutral -> pos -> neg
+
+remember to record baseline and experiment xdf seperately
+In experiment.py, set image condition and practice trial flag in the top config
+
+baseline: uv run python task_switch.py
+experiment: uv run python experiment.py
