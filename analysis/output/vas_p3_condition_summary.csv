@@ -1,0 +1,5 @@
+session,condition,pre_mist,post_mist,post_recovery,mist_reactivity,recovery_drop
+3,positive,0.0,20.0,2.0,20.0,-18.0
+4,sham,4.0,4.0,5.0,0.0,1.0
+5,negative,0.0,5.0,4.0,5.0,-1.0
+6,neutral,4.0,7.0,6.0,3.0,-1.0

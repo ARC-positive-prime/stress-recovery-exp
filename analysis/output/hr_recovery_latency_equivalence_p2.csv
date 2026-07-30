@@ -1,0 +1,4 @@
+condition,baseline_hr_bpm,equivalence_margin_bpm,peak_hr_bpm,peak_elapsed_min,mist_end_elapsed_min,recovered,recovery_elapsed_min,time_to_recover_from_mist_end_min,time_to_recover_from_peak_min,recovery_phase
+neutral,74.86178861788618,3.0,84.86666666666666,4.666666666666667,8.85475,True,10.166666666666666,1.3119166666666673,5.5,Task-Switch (post-stress)
+negative,74.0650406504065,3.0,81.16666666666667,2.5,6.777566666666667,True,7.0,0.2224333333333334,4.5,Task-Switch (post-stress)
+positive,74.21138211382114,3.0,83.16666666666667,5.166666666666667,9.244883333333332,True,12.666666666666666,3.4217833333333334,7.5,Image Viewing (positive)

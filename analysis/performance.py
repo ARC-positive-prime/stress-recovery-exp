@@ -15,6 +15,7 @@ from loader import (
     load_mist,
     load_phase_timeline,
     load_task_switch,
+    session_conditions,
 )
 
 OUTPUT_DIR = Path(__file__).resolve().parent / "output"
@@ -88,11 +89,12 @@ def compute_task_switch_metrics() -> pd.DataFrame:
 
 def compute_mist_metrics() -> pd.DataFrame:
     mist = load_mist()
+    conditions = session_conditions()
 
     rows = []
     for (source_file, block), g in mist.groupby(["source_file", "block"]):
         session = g["session"].iloc[0]
-        condition = {2: "neutral", 3: "positive", 4: "negative"}[session]
+        condition = conditions[session]
         n_trials = len(g)
         answered = g[g["answered"] == 1]
         rows.append(dict(

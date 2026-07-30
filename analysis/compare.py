@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from hrv import compute_hrv_for_window, compute_phase_hrv_table
-from loader import load_phase_timeline, load_zephyr_rr, load_zephyr_summary
+from loader import condition_sessions, load_phase_timeline, load_zephyr_rr, load_zephyr_summary
 from performance import compute_task_switch_metrics
 
 OUTPUT_DIR = Path(__file__).resolve().parent / "output"
@@ -347,6 +347,74 @@ def rmssd_recovery_latency_table() -> pd.DataFrame:
 HR_RECOVERY_SUSTAIN_S = 30
 
 
+RMSSD_AUC_WINDOW_MIN = 5.0  # fixed post-MIST window, same for every condition/participant
+
+
+def rmssd_recovery_auc_pct_table(window_min: float = RMSSD_AUC_WINDOW_MIN) -> pd.DataFrame:
+    """Fixed-window alternatives to the threshold-crossing recovery latency
+    above: for each condition, look at a fixed `window_min` after MIST ends
+    (same window for every condition so conditions are compared at the same
+    elapsed time, not at whatever phase they each happened to recover in).
+
+    - auc_deficit_ms_min: trapezoidal-integrated (baseline_rmssd - trajectory)
+      over the window. Positive = still below baseline on average (a deficit);
+      0 = fully recovered on average; negative = overshot above baseline.
+      Uses the whole trajectory shape instead of a single crossing point, so
+      it isn't thrown off by one noisy sample happening to tick over baseline.
+    - pct_recovery_at_window: (value_at_window_end - trough) / (baseline - trough) * 100,
+      i.e. how much of the MIST-induced drop had been recovered by a common,
+      fixed time point. 100 = back to baseline, 0 = still at trough, can go
+      above 100 (overshoot) or below 0 (still declining).
+    """
+    timeline = load_phase_timeline()
+    rr = load_zephyr_rr()
+
+    rows = []
+    for cond, session in CONDITION_SESSIONS.items():
+        phases = timeline[timeline["session"] == session].sort_values("phase_num")
+        t0 = phases.iloc[0]["start"]
+        t_end = phases.iloc[-1]["end"]
+
+        baseline_phase = phases[phases["phase_num"] == 1].iloc[0]
+        baseline_rmssd = compute_hrv_for_window(rr, baseline_phase["start"], baseline_phase["end"])["rmssd_ms"]
+
+        mist_phase = phases[phases["phase_num"] == 2].iloc[0]
+        mist_end_elapsed = (mist_phase["end"] - t0).total_seconds()
+
+        traj = _rmssd_windowed_trajectory(rr, t0, t_end, window_s=60, step_s=10)
+
+        mist_traj = traj[(traj.index >= (mist_phase["start"] - t0).total_seconds()) & (traj.index < mist_end_elapsed)]
+        trough_val = mist_traj.min()
+
+        window_end_elapsed = mist_end_elapsed + window_min * 60
+        window = traj[(traj.index >= mist_end_elapsed) & (traj.index <= window_end_elapsed)].dropna()
+
+        row = dict(
+            condition=cond,
+            baseline_rmssd_ms=baseline_rmssd,
+            trough_rmssd_ms=trough_val,
+            window_min=window_min,
+        )
+        if len(window) >= 2:
+            deficit = baseline_rmssd - window.to_numpy()
+            auc_deficit_ms_min = np.trapz(deficit, window.index.to_numpy() / 60)
+            value_at_window_end = window.iloc[-1]
+            pct_recovery = 100 * (value_at_window_end - trough_val) / (baseline_rmssd - trough_val)
+            row.update(
+                auc_deficit_ms_min=auc_deficit_ms_min,
+                rmssd_at_window_end_ms=value_at_window_end,
+                pct_recovery_at_window=pct_recovery,
+            )
+        else:
+            row.update(
+                auc_deficit_ms_min=np.nan,
+                rmssd_at_window_end_ms=np.nan,
+                pct_recovery_at_window=np.nan,
+            )
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
 def hr_recovery_latency_table() -> pd.DataFrame:
     """For each condition: HR peak during MIST, and the first point after
     MIST ends where the 60s-smoothed HR drops to <= that condition's own
@@ -632,7 +700,7 @@ def plot_hr_timeseries(path: Path, smoothing_window_s: int = 60) -> None:
     event_elapsed_min = {phase_num: [] for phase_num in EVENT_LABELS}
     baseline_hrs = {}
 
-    for cond, session in [("neutral", 2), ("positive", 3), ("negative", 4)]:
+    for cond, session in CONDITION_SESSIONS.items():
         phases = timeline[timeline["session"] == session].sort_values("phase_num")
         t0 = phases.iloc[0]["start"]
         t_end = phases.iloc[-1]["end"]
@@ -708,7 +776,7 @@ def plot_rmssd_windowed_timeseries(path: Path, window_s: int = 60, step_s: int =
     fig, ax = plt.subplots(figsize=(12, 6))
     event_elapsed_min = {phase_num: [] for phase_num in EVENT_LABELS}
 
-    for cond, session in [("neutral", 2), ("positive", 3), ("negative", 4)]:
+    for cond, session in CONDITION_SESSIONS.items():
         phases = timeline[timeline["session"] == session].sort_values("phase_num")
         t0 = phases.iloc[0]["start"]
         t_end = phases.iloc[-1]["end"]
@@ -744,12 +812,24 @@ def plot_rmssd_windowed_timeseries(path: Path, window_s: int = 60, step_s: int =
     plt.close(fig)
 
 
-CONDITION_SESSIONS = {"neutral": 2, "positive": 3, "negative": 4}
 CONDITION_STYLES = {
     "neutral": dict(color="tab:blue", linestyle="-"),
     "positive": dict(color="tab:green", linestyle="--"),
     "negative": dict(color="tab:red", linestyle=":"),
 }
+
+# {condition: session}, e.g. P1={neutral:2,positive:3,negative:4} but P2's
+# order differs (neutral:2,negative:3,positive:4) -- this can't be a fixed
+# literal like CONDITION_STYLES. Call refresh_condition_sessions() after
+# loader.set_participant(...) to repoint every function below (they look
+# this global up by name at call time, so reassigning it here is sufficient
+# -- no per-function participant plumbing needed).
+CONDITION_SESSIONS = condition_sessions()
+
+
+def refresh_condition_sessions() -> None:
+    global CONDITION_SESSIONS
+    CONDITION_SESSIONS = condition_sessions()
 
 
 def plot_hr_timeseries_single(cond: str, path: Path, smoothing_window_s: int = 60) -> None:
@@ -788,6 +868,113 @@ def plot_hr_timeseries_single(cond: str, path: Path, smoothing_window_s: int = 6
     ax.set_ylabel(f"Heart rate (bpm, {smoothing_window_s}s rolling mean)")
     ax.set_title(f"Heart rate over time -- {cond} condition ({smoothing_window_s}s smoothing)")
     ax.legend(loc="lower right")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+RECOVERY_EVENT_LABELS = {
+    3: "Task-switch\n(post-stress) starts",
+    4: "Image viewing starts",
+    5: "Recovery (blank)\nstarts",
+    6: "Task-switch\n(recovery) starts",
+}
+
+
+def plot_rmssd_recovery_auc(path: Path, window_min: float = RMSSD_AUC_WINDOW_MIN) -> None:
+    """Small multiples (one panel per condition) of the windowed RMSSD
+    trajectory from MIST-end through the end of the session (post-stress
+    task-switch, image viewing, recovery blank, recovery task-switch --
+    i.e. the whole post-stress period, not just a fixed early window), with
+    the baseline RMSSD as a dashed reference line and the deficit/overshoot
+    vs. baseline shaded -- red where the trajectory is still below baseline
+    (recovery deficit), green where it's above (overshoot). Vertical dotted
+    lines mark each phase transition (same convention as plot_hr_timeseries),
+    so cognitive-task phases are visible alongside the physiological
+    recovery. The window_min-based %-recovery reference point (from
+    rmssd_recovery_auc_pct_table) is still marked, but is now just one point
+    on the full trajectory rather than the plot's right edge."""
+    timeline = load_phase_timeline()
+    rr = load_zephyr_rr()
+    conditions = list(CONDITION_SESSIONS.keys())
+
+    fig, axes = plt.subplots(1, len(conditions), figsize=(6 * len(conditions), 5), sharey=True)
+    if len(conditions) == 1:
+        axes = [axes]
+
+    for ax, cond in zip(axes, conditions):
+        session = CONDITION_SESSIONS[cond]
+        phases = timeline[timeline["session"] == session].sort_values("phase_num")
+        t0 = phases.iloc[0]["start"]
+        t_end = phases.iloc[-1]["end"]
+
+        baseline_phase = phases[phases["phase_num"] == 1].iloc[0]
+        baseline_rmssd = compute_hrv_for_window(rr, baseline_phase["start"], baseline_phase["end"])["rmssd_ms"]
+
+        mist_phase = phases[phases["phase_num"] == 2].iloc[0]
+        mist_end_elapsed = (mist_phase["end"] - t0).total_seconds()
+        window_end_elapsed = mist_end_elapsed + window_min * 60
+
+        traj = _rmssd_windowed_trajectory(rr, t0, t_end, window_s=60, step_s=10)
+        post = traj[traj.index >= mist_end_elapsed].dropna()
+        x_min = (post.index.to_numpy() - mist_end_elapsed) / 60
+        y = post.to_numpy()
+
+        ax.plot(x_min, y, color="tab:blue", linewidth=1.5, label="RMSSD (60s window)")
+        ax.axhline(baseline_rmssd, color="gray", linestyle="--", linewidth=1.2, label="baseline RMSSD")
+        ax.fill_between(x_min, y, baseline_rmssd, where=(y < baseline_rmssd),
+                         color="tab:red", alpha=0.3, interpolate=True, label="deficit")
+        ax.fill_between(x_min, y, baseline_rmssd, where=(y >= baseline_rmssd),
+                         color="tab:green", alpha=0.3, interpolate=True, label="overshoot")
+
+        ymin, ymax = ax.get_ylim()
+        for phase_num, label in RECOVERY_EVENT_LABELS.items():
+            phase_start = phases[phases["phase_num"] == phase_num].iloc[0]["start"]
+            x = (phase_start - t0).total_seconds() / 60 - mist_end_elapsed / 60
+            if x < 0 or x > x_min.max():
+                continue
+            ax.axvline(x, color="gray", linestyle=":", linewidth=0.8)
+            ax.text(x, ymax, label, rotation=90, va="top", ha="right", fontsize=7, color="dimgray")
+
+        window_point = post[post.index <= window_end_elapsed]
+        if len(window_point) >= 1:
+            trough_val = traj[(traj.index >= (mist_phase["start"] - t0).total_seconds())
+                               & (traj.index < mist_end_elapsed)].min()
+            y_at_window = window_point.iloc[-1]
+            pct_recovery = 100 * (y_at_window - trough_val) / (baseline_rmssd - trough_val)
+            x_window = window_min
+            ax.plot(x_window, y_at_window, marker="o", color="black", markersize=4, zorder=5)
+            ax.annotate(f"{pct_recovery:.0f}% recovered\nat {window_min:.0f} min",
+                        xy=(x_window, y_at_window), xytext=(8, -25), textcoords="offset points",
+                        fontsize=8, ha="left")
+
+        ax.set_title(cond)
+        ax.set_xlabel("Minutes since MIST end")
+
+    axes[0].set_ylabel("RMSSD (ms)")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=4, bbox_to_anchor=(0.5, 1.08))
+    fig.suptitle("RMSSD recovery from MIST end through end of session", y=1.18)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_rmssd_recovery_pct_bars(auc_pct: pd.DataFrame, path: Path) -> None:
+    """Grouped bar chart of pct_recovery_at_window by condition, with a
+    reference line at 100% (fully back to baseline)."""
+    conditions = auc_pct["condition"].tolist()
+    vals = auc_pct["pct_recovery_at_window"].tolist()
+    window_min = auc_pct["window_min"].iloc[0]
+
+    fig, ax = plt.subplots(figsize=(6, 4.5))
+    colors = ["tab:green" if v >= 100 else "tab:orange" if v >= 0 else "tab:red" for v in vals]
+    ax.bar(conditions, vals, color=colors)
+    ax.axhline(100, color="gray", linestyle="--", linewidth=1.2, label="100% = back to baseline")
+    ax.axhline(0, color="black", linewidth=0.6)
+    ax.set_ylabel(f"% of MIST-induced RMSSD drop recovered\nby {window_min:.0f} min post-MIST")
+    ax.set_title(f"RMSSD %-recovery at {window_min:.0f} min, by condition")
+    ax.legend()
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)

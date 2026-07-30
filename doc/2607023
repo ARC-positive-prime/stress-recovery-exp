@@ -1,0 +1,23 @@
+Bring ear plug
+
+Use 64 channel EEG
+
+incentive manipulation: 
+monetary (additional bonus contingent to the task performance); 
+social (Investigators set artificially high expectations by telling participants that if they didn't answer over 80% of the math questions correctly, their data would be "unusable.")
+
+use earphone during MIST
+
+neutral -> pos -> neg
+
+remember to record baseline and experiment xdf seperately
+In experiment.py, set image condition and practice trial flag in the top config
+
+participant id: ddmmyy
+cognitive baseline: uv run python task_switch.py
+MIST baseline: uv run python baseline_arithmetic.py 
+experiment: uv run python experiment.py
+
+DASS: https://redcap.research.uts.edu.au/surveys/?s=MXMYT43EK9PFNJ94
+CD-RISC https://redcap.research.uts.edu.au/surveys/?s=R7TCCKHM4HFDX494
+POMS: https://redcap.research.uts.edu.au/surveys/?s=4CX97XLKHNREMYL8

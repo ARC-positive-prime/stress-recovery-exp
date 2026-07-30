@@ -33,6 +33,24 @@ MIN_FREQ_DOMAIN_SECONDS = 60
 LF_BAND = (0.04, 0.15)
 HF_BAND = (0.15, 0.40)
 
+# Shannon entropy of the RR-interval distribution: a fixed bin range/count
+# (matching loader.py's 300-2000ms artifact-rejection bounds) is used for
+# every window so entropy values are comparable across windows/participants
+# -- an auto-ranged histogram per window would make bin widths (and thus
+# entropy) incomparable between windows.
+ENTROPY_BINS = 20
+ENTROPY_RANGE_MS = (300, 2000)
+
+
+def _compute_shannon_entropy(rr_ms: np.ndarray) -> dict:
+    counts, _ = np.histogram(rr_ms, bins=ENTROPY_BINS, range=ENTROPY_RANGE_MS)
+    probs = counts[counts > 0] / counts.sum()
+    entropy_bits = -np.sum(probs * np.log2(probs))
+    return dict(
+        shannon_entropy_bits=entropy_bits,
+        shannon_entropy_norm=entropy_bits / np.log2(ENTROPY_BINS),
+    )
+
 
 def _compute_lf_hf(valid: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> dict:
     duration_s = (end - start).total_seconds()
@@ -77,6 +95,8 @@ def compute_hrv_for_window(rr_df: pd.DataFrame, start: pd.Timestamp, end: pd.Tim
             lf_power_ms2=np.nan,
             hf_power_ms2=np.nan,
             lf_hf_ratio=np.nan,
+            shannon_entropy_bits=np.nan,
+            shannon_entropy_norm=np.nan,
         )
 
     mean_rr_ms = valid["rr_ms"].mean()
@@ -96,6 +116,7 @@ def compute_hrv_for_window(rr_df: pd.DataFrame, start: pd.Timestamp, end: pd.Tim
         rmssd_ms=rmssd_ms,
         pnn50_pct=pnn50_pct,
         **_compute_lf_hf(valid, start, end),
+        **_compute_shannon_entropy(valid["rr_ms"].to_numpy()),
     )
 
 

@@ -437,31 +437,9 @@ def show_break(win: visual.Window, stims: dict, done: int, total: int) -> None:
 
 # ── Entry point ───────────────────────────────────────────────────────────────
 
-def main() -> None:
-    logging.basicConfig(level=logging.DEBUG, format="%(levelname)s: %(message)s")
-
-    # Participant dialog
-    info = {"Participant ID": "", "Session": "1"}
-    dlg  = gui.DlgFromDict(info, title="Task-Switching Test", order=["Participant ID", "Session"])
-    if not dlg.OK:
-        core.quit()
-
-    participant_id = info["Participant ID"].strip() or "test"
-    session        = info["Session"].strip()
-
-    # Window
-    win = visual.Window(
-        size=SCREEN_SIZE, fullscr=FULLSCREEN, color="grey",
-        units="norm", monitor="testMonitor", screen=0,
-    )
-    win.mouseVisible = False
-
-    kb     = keyboard.Keyboard()
-    sender = TriggerSender(LSL_STREAM_NAME)
-    writer = DataWriter(participant_id, session)
-
-    # Stimuli
-    stims: dict = {
+def _make_stims(win: visual.Window) -> dict:
+    """Create all visual stimuli. Separated so both run_task and main() can share this."""
+    return {
         "fixation": visual.TextStim(
             win, text="+", height=0.12, color="white", bold=True, units="norm",
         ),
@@ -484,13 +462,33 @@ def main() -> None:
         ),
     }
 
+
+def run_task(
+    win: visual.Window,
+    kb: keyboard.Keyboard,
+    participant_id: str,
+    session: str,
+    skip_practice: bool = SKIP_PRACTICE,
+    sender: Optional[TriggerSender] = None,
+) -> None:
+    """Run the full task-switching sequence on an existing window. Does not close the window.
+
+    If `sender` is not given, creates its own outlet (standalone-run behavior);
+    pass an existing TriggerSender to reuse an already-open LSL outlet so it
+    exists for the whole experiment session, not just this phase.
+    """
+    if sender is None:
+        sender = TriggerSender(LSL_STREAM_NAME)
+    writer = DataWriter(participant_id, session)
+    stims = _make_stims(win)
+
     try:
         # General introduction
         show_instruct(win, stims, INSTRUCT_GENERAL)
 
         # ── Pure parity ───────────────────────────────────────────────────
         if N_PURE_TRIALS > 0 or N_PRACTICE_PURE > 0:
-            if not SKIP_PRACTICE and N_PRACTICE_PURE > 0:
+            if not skip_practice and N_PRACTICE_PURE > 0:
                 show_instruct(win, stims, INSTRUCT_PURE_PARITY_PRACTICE)
                 run_block(win, sender, writer, stims, kb,
                           make_pure_sequence("parity", N_PRACTICE_PURE),
@@ -505,7 +503,7 @@ def main() -> None:
 
         # ── Pure magnitude ────────────────────────────────────────────────
         if N_PURE_TRIALS > 0 or N_PRACTICE_PURE > 0:
-            if not SKIP_PRACTICE and N_PRACTICE_PURE > 0:
+            if not skip_practice and N_PRACTICE_PURE > 0:
                 show_instruct(win, stims, INSTRUCT_PURE_MAGNITUDE_PRACTICE)
                 run_block(win, sender, writer, stims, kb,
                           make_pure_sequence("magnitude", N_PRACTICE_PURE),
@@ -519,7 +517,7 @@ def main() -> None:
                           "pure_magnitude", 1, TRIGGERS["block_start_pure_magnitude"])
 
         # ── Mixed blocks ──────────────────────────────────────────────────
-        if not SKIP_PRACTICE and N_PRACTICE_MIXED > 0:
+        if not skip_practice and N_PRACTICE_MIXED > 0:
             show_instruct(win, stims, INSTRUCT_MIXED_PRACTICE)
             seq, _ = make_mixed_sequence(N_PRACTICE_MIXED)
             run_block(win, sender, writer, stims, kb, seq,
@@ -544,6 +542,31 @@ def main() -> None:
         logging.exception("Unhandled error in task_switch")
     finally:
         writer.close()
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.DEBUG, format="%(levelname)s: %(message)s")
+
+    # Participant dialog
+    info = {"Participant ID": "", "Session": "1"}
+    dlg  = gui.DlgFromDict(info, title="Task-Switching Test", order=["Participant ID", "Session"])
+    if not dlg.OK:
+        core.quit()
+
+    participant_id = info["Participant ID"].strip() or "test"
+    session        = info["Session"].strip()
+
+    # Window
+    win = visual.Window(
+        size=SCREEN_SIZE, fullscr=FULLSCREEN, color="grey",
+        units="norm", monitor="testMonitor", screen=0,
+    )
+    win.mouseVisible = False
+    kb = keyboard.Keyboard()
+
+    try:
+        run_task(win, kb, participant_id, session)
+    finally:
         win.close()
         core.quit()
 

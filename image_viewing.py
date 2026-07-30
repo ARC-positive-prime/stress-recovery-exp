@@ -19,6 +19,7 @@ import logging
 import os
 import random
 from pathlib import Path
+from typing import Optional
 
 from psychopy import core, event, gui, visual
 
@@ -392,8 +393,14 @@ def run_task(
     participant_id: str,
     session: str,
     image_set: str = IMAGE_SET,
+    sender: Optional["TriggerSender"] = None,
 ) -> None:
-    """Run the image viewing + rest phases on an existing window. Does not close the window."""
+    """Run the image viewing + rest phases on an existing window. Does not close the window.
+
+    If `sender` is not given, creates its own outlet (standalone-run behavior);
+    pass an existing TriggerSender to reuse an already-open LSL outlet so it
+    exists for the whole experiment session, not just this phase.
+    """
     cfg            = _IMAGE_SETS[image_set]
     pool           = _collect_images(cfg["base_dir"], cfg["categories"])
     fixed_sequence = _build_fixed_sequence(pool, IMAGE_DURATION, ISI_DURATION, VIEWING_PHASE_DURATION)
@@ -402,7 +409,8 @@ def run_task(
         "Image sequence: %d images, set=%s (%.1f s budget), participant-ordered.",
         len(sequence), image_set, VIEWING_PHASE_DURATION,
     )
-    sender = TriggerSender()
+    if sender is None:
+        sender = TriggerSender()
     writer = DataWriter(participant_id, session)
     try:
         _show_text_and_wait(

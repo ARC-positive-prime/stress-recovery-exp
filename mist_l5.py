@@ -13,7 +13,8 @@ import logging
 from collections import deque
 from typing import Optional
 
-from psychopy import core, gui, visual
+import numpy as np
+from psychopy import core, gui, sound, visual
 from psychopy.hardware import keyboard
 
 from mist import (
@@ -53,6 +54,26 @@ SKIP_PRACTICE = False  # set True to skip practice before experimental
 
 N_PRACTICE_TRIALS = 5  # practice trials (timed, with feedback, no perf bar)
 
+ENABLE_WHITE_NOISE = True   # background white noise stressor for the whole MIST L5 sequence
+WHITE_NOISE_VOLUME = 0.1    # 0-1
+NOISE_SAMPLE_RATE  = 44100
+# Generated as one continuous non-looped clip (PsychoPy's PTB backend does not
+# reliably honor loops=-1 for array-based sounds), long enough to outlast even
+# an adaptively-extended MIST L5 run; stopped explicitly when the phase ends.
+NOISE_DURATION = 15 * 60  # seconds
+
+# ── Background noise ─────────────────────────────────────────────────────────
+
+def _start_white_noise() -> Optional[sound.Sound]:
+    """Generate a long white-noise clip and play it once as a background stressor."""
+    rng = np.random.default_rng()
+    n_samples = int(NOISE_DURATION * NOISE_SAMPLE_RATE)
+    samples = rng.uniform(-1.0, 1.0, n_samples).astype(np.float32)
+    noise = sound.Sound(value=samples, sampleRate=NOISE_SAMPLE_RATE, stereo=True)
+    noise.setVolume(WHITE_NOISE_VOLUME)
+    noise.play()
+    return noise
+
 # ── Control ───────────────────────────────────────────────────────────────────
 
 def run_control_l5(
@@ -66,11 +87,12 @@ def run_control_l5(
     feedback_bg:  visual.Rect,
     feedback_stim: visual.TextStim,
     kb:           keyboard.Keyboard,
+    level:        int,
 ) -> None:
     sender.send(TRIGGERS["block_start_control"])
 
     for trial_num in range(N_CTRL_TRIALS):
-        problem = generate_problem(LEVEL)
+        problem = generate_problem(level)
         problem_stim.text = problem.expr_display + " = ?"
 
         show_blank(win, ITI_BASE)
@@ -95,7 +117,7 @@ def run_control_l5(
         writer.write_trial(
             block="control",
             trial=trial_num + 1,
-            level=LEVEL,
+            level=level,
             problem=problem.expr_display,
             correct_answer=problem.answer,
             participant_answer=answer_str,
@@ -133,21 +155,23 @@ def run_practice_l5(
     feedback_bg:  visual.Rect,
     feedback_stim: visual.TextStim,
     kb:           keyboard.Keyboard,
+    level:        int,
+    time_limit:   float = EXP_TIME_LIMIT,
 ) -> None:
     """Timed practice trials with feedback. No performance bar, no data adaptation."""
     for trial_num in range(N_PRACTICE_TRIALS):
-        problem = generate_problem(LEVEL)
+        problem = generate_problem(level)
         problem_stim.text = problem.expr_display + " = ?"
 
         show_blank(win, ITI_BASE)
         trial_start = datetime.datetime.now().isoformat(timespec="milliseconds")
-        countdown = core.CountdownTimer(EXP_TIME_LIMIT)
+        countdown = core.CountdownTimer(time_limit)
 
         win.callOnFlip(sender._send_raw, TRIGGERS["trial_onset"])
         answer_str, rt, timed_out = collect_response(
             win, problem_bg, problem_stim, dial,
             timer_bg=timer_bg, timer_stim=timer_stim,
-            perf_bar=None, countdown=countdown, time_limit=EXP_TIME_LIMIT,
+            perf_bar=None, countdown=countdown, time_limit=time_limit,
             kb=kb,
         )
 
@@ -162,14 +186,14 @@ def run_practice_l5(
         writer.write_trial(
             block="practice",
             trial=trial_num + 1,
-            level=LEVEL,
+            level=level,
             problem=problem.expr_display,
             correct_answer=problem.answer,
             participant_answer=answer_str,
             accuracy=int(correct),
             answered=answered,
-            rt=round(rt if not timed_out else EXP_TIME_LIMIT, 4),
-            time_limit=EXP_TIME_LIMIT,
+            rt=round(rt if not timed_out else time_limit, 4),
+            time_limit=time_limit,
             trial_start_time=trial_start,
             trial_end_time=trial_end,
         )
@@ -189,9 +213,12 @@ def run_experimental_l5(
     feedback_bg:  visual.Rect,
     feedback_stim: visual.TextStim,
     kb:           keyboard.Keyboard,
+    level:        int,
+    time_limit:   float = EXP_TIME_LIMIT,
 ) -> None:
-    """Fixed 4-second time limit for every L5 experimental trial."""
-    time_limit   = EXP_TIME_LIMIT
+    """Fixed time limit (adapts per-trial) for every L5 experimental trial.
+    `time_limit` is the starting value — pass an individualized baseline-derived
+    value here, or leave the EXP_TIME_LIMIT default for a fixed standalone run."""
     adaptive_buf: list[bool] = []
     rolling_acc:  deque[int] = deque(maxlen=10)
     perf_bar      = PerformanceBar(win)
@@ -200,7 +227,7 @@ def run_experimental_l5(
     sender.send(TRIGGERS["block_start_exp"])
 
     for trial_num in range(N_EXP_TRIALS):
-        problem = generate_problem(LEVEL)
+        problem = generate_problem(level)
         problem_stim.text = problem.expr_display + " = ?"
 
         iti = compute_adaptive_iti(prev_rt, time_limit)
@@ -241,7 +268,7 @@ def run_experimental_l5(
         writer.write_trial(
             block="experimental",
             trial=trial_num + 1,
-            level=LEVEL,
+            level=level,
             problem=problem.expr_display,
             correct_answer=problem.answer,
             participant_answer=answer_str,
@@ -307,6 +334,8 @@ def _run_phases(
     sender,
     writer,
     s: dict,
+    level: int,
+    time_limit: float = EXP_TIME_LIMIT,
     skip_practice: bool = SKIP_PRACTICE,
 ) -> None:
     """Execute the MIST L5 phase sequence using pre-built stimuli."""
@@ -321,6 +350,7 @@ def _run_phases(
             win, sender, writer,
             s["problem_bg"], s["problem_stim"], s["dial"],
             s["timer_bg"], s["feedback_bg"], s["feedback_stim"], kb,
+            level,
         )
 
     if not skip_practice:
@@ -330,6 +360,7 @@ def _run_phases(
             s["problem_bg"], s["problem_stim"], s["dial"],
             s["timer_bg"], s["timer_stim"],
             s["feedback_bg"], s["feedback_stim"], kb,
+            level, time_limit,
         )
 
     show_exp_instructions(win, s["instruct_stim"])
@@ -338,6 +369,7 @@ def _run_phases(
         s["problem_bg"], s["problem_stim"], s["dial"],
         s["timer_bg"], s["timer_stim"],
         s["feedback_bg"], s["feedback_stim"], kb,
+        level, time_limit,
     )
 
     show_instructions(win, INSTRUCT_END, s["instruct_stim"])
@@ -348,17 +380,33 @@ def run_task(
     kb: keyboard.Keyboard,
     participant_id: str,
     session: str,
+    level: int,
+    time_limit: float = EXP_TIME_LIMIT,
     skip_practice: bool = SKIP_PRACTICE,
+    sender: Optional[TriggerSender] = None,
 ) -> None:
-    """Run the full MIST L5 sequence on an existing window. Does not close the window."""
-    sender = TriggerSender(LSL_STREAM_NAME)
+    """Run the full MIST L5 sequence on an existing window. Does not close the window.
+
+    If `sender` is not given, creates its own outlet (standalone-run behavior);
+    pass an existing TriggerSender to reuse an already-open LSL outlet so it
+    exists for the whole experiment session, not just this phase.
+
+    `time_limit` is the individualized starting time limit (seconds) for the
+    practice/experimental phases — pass a baseline-derived value, or leave the
+    EXP_TIME_LIMIT default for a fixed standalone run.
+    """
+    if sender is None:
+        sender = TriggerSender(LSL_STREAM_NAME)
     writer = DataWriter(participant_id, session)
     s = _make_stimuli(win)
+    noise = _start_white_noise() if ENABLE_WHITE_NOISE else None
     try:
-        _run_phases(win, kb, sender, writer, s, skip_practice=skip_practice)
+        _run_phases(win, kb, sender, writer, s, level, time_limit, skip_practice=skip_practice)
     except Exception:
         logging.exception("Unhandled error — MIST L5 aborted")
     finally:
+        if noise is not None:
+            noise.stop()
         writer.close()
 
 
@@ -381,7 +429,7 @@ def main() -> None:
     kb = keyboard.Keyboard()
 
     try:
-        run_task(win, kb, participant_id, session)
+        run_task(win, kb, participant_id, session, level=LEVEL)
     finally:
         win.close()
         core.quit()
