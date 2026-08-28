@@ -6,7 +6,7 @@ mist.py/mist_l5.py (problem box, countdown timer, tri-color performance bar,
 wait) purely to render and capture one representative frame.
 
 Run with the project's psychopy venv:
-    .venv/Scripts/python.exe analysis/capture_mist_screen.py
+    .venv/Scripts/python.exe research/capture_mist_screen.py
 """
 import sys
 from pathlib import Path

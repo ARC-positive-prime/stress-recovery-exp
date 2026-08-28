@@ -1,6 +1,14 @@
 # MIST — Configuration Reference
 
-All configuration is in the constants block near the top of `mist.py`. No external config file is needed — edit the values directly before running.
+Machine-specific settings (image dataset paths, display resolution, whether
+an LSL recorder is required) live in `config.json` at the repo root — copy
+`config.example.json` to `config.json` and fill in your paths before running
+anything. See the root `README.md` for the full setup steps.
+
+Everything below this point — task parameters, timing, trigger codes — is
+still a constants block near the top of each task module (`mist.py`,
+`mist_l5.py`, `task_switch.py`, `image_viewing.py`); edit those values
+directly before running if you want to change trial counts or durations.
 
 ## Task parameters
 
@@ -60,11 +68,15 @@ Trial onset and feedback onset triggers are flip-locked (sent via `win.callOnFli
 
 ## Display
 
-| Constant | Default | Description |
-|----------|---------|-------------|
-| `FULLSCREEN` | `True` | Set to `False` for debugging in a window. |
+Set in `config.json`'s `display` block, not in source:
 
-The window uses normalised units (`norm`), grey background, 1920 × 1080 resolution. Adjust `win = visual.Window(size=...)` in `main()` if your monitor differs.
+| Key | Default | Description |
+|-----|---------|-------------|
+| `display.fullscreen` | `true` | Set to `false` for debugging in a window. |
+| `display.screen_size` | `[1920, 1080]` | Match your monitor's native resolution. |
+| `display.screen` | `0` | Which display to use, for multi-monitor setups. |
+
+The window uses normalised units (`norm`) and a grey background.
 
 ## CSV output columns
 

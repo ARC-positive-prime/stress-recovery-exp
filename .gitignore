@@ -3,6 +3,10 @@
 /sham_images
 *.log
 
+# Machine-specific config (copy config.example.json to get started)
+/config.json
+/stimuli/sham_images/
+
 # Python
 __pycache__/
 *.py[cod]
@@ -18,6 +22,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# analysis
+# research
 scripts/
-analysis/outputs/
+research/output/

@@ -35,10 +35,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from config import image_set as _resolve_image_set
 from image_viewing import (
     _collect_images,
     _build_fixed_sequence,
-    _IMAGE_SETS,
     IMAGE_DURATION,
     ISI_DURATION,
     VIEWING_PHASE_DURATION,
@@ -85,7 +85,7 @@ def _unique_real_images(condition: str) -> list[tuple[Path, str]]:
     shown in `condition`'s real viewing block, using the same deterministic
     sequence builder and duration budget as the live task.
     """
-    cfg = _IMAGE_SETS[condition]
+    cfg = _resolve_image_set(condition)
     pool = _collect_images(cfg["base_dir"], cfg["categories"])
     sequence = _build_fixed_sequence(pool, IMAGE_DURATION, ISI_DURATION, VIEWING_PHASE_DURATION)
 
@@ -117,8 +117,9 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out-dir", default="sham_images",
-                         help="Output directory for the sham image set.")
+    parser.add_argument("--out-dir", default="stimuli/sham_images",
+                         help="Output directory for the sham image set "
+                              "(default matches config.example.json's sham.base_dir).")
     args = parser.parse_args()
 
     generate_sham_set(Path(args.out_dir))

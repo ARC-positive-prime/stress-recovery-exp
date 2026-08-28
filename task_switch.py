@@ -30,6 +30,9 @@ from typing import Optional
 from psychopy import core, event, gui, visual
 from psychopy.hardware import keyboard
 
+from config import DATA_DIR, FULLSCREEN, SCREEN_SIZE
+from lsl import TriggerSender
+
 # ── Config ────────────────────────────────────────────────────────────────────
 
 N_PRACTICE_PURE   = 0    # practicehv trials per pure-task block
@@ -52,9 +55,7 @@ DIGITS = [1, 2, 3, 4, 6, 7, 8, 9]   # exclude 5 — ambiguous for magnitude
 CUE_COLOR = "white"
 
 LSL_STREAM_NAME = "TaskSwitch_Markers"
-DATA_DIR        = "data"
-FULLSCREEN      = True
-SCREEN_SIZE     = [3840, 2400]
+# DATA_DIR, FULLSCREEN, SCREEN_SIZE come from config.py (machine-specific).
 SKIP_PRACTICE   = False   # set True to skip all practice blocks during testing
 
 TRIGGERS = {
@@ -167,23 +168,7 @@ Task complete.  Thank you!
 
 Please wait for the experimenter."""
 
-# ── LSL trigger sender ────────────────────────────────────────────────────────
-
-class TriggerSender:
-    def __init__(self, stream_name: str) -> None:
-        self._outlet = None
-        try:
-            from pylsl import StreamInfo, StreamOutlet
-            info = StreamInfo(stream_name, "Markers", 1, 0, "int32", stream_name)
-            self._outlet = StreamOutlet(info)
-            logging.info("LSL outlet created: %s", stream_name)
-        except Exception as exc:
-            logging.warning("pylsl unavailable (%s) — triggers logged only.", exc)
-
-    def send(self, code: int) -> None:
-        if self._outlet is not None:
-            self._outlet.push_sample([code])
-        logging.debug("TRIGGER %d", code)
+# TriggerSender is now shared — see lsl.py.
 
 # ── CSV data writer ───────────────────────────────────────────────────────────
 

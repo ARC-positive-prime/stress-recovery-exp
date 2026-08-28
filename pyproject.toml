@@ -12,6 +12,14 @@ dependencies = [
 dev = [
     "ruff>=0.4.0",
 ]
+analysis = [
+    "numpy",
+    "pandas",
+    "scipy",
+    "matplotlib",
+    "mne",
+    "openpyxl",
+]
 
 [dependency-groups]
 dev = [

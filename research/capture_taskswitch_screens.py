@@ -7,7 +7,7 @@ dialog, no LSL, no keyboard wait) purely to render and capture one frame
 per task.
 
 Run with the project's psychopy venv:
-    .venv/Scripts/python.exe analysis/capture_taskswitch_screens.py
+    .venv/Scripts/python.exe research/capture_taskswitch_screens.py
 """
 import sys
 from pathlib import Path

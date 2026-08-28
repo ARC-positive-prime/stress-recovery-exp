@@ -6,7 +6,7 @@ mouse-wait loop) purely to render and capture one frame per question with
 the slider set at an example rating.
 
 Run with the project's psychopy venv:
-    .venv/Scripts/python.exe analysis/capture_vas_screen.py
+    .venv/Scripts/python.exe research/capture_vas_screen.py
 """
 import sys
 from pathlib import Path

@@ -1,7 +1,7 @@
 """
 Performance metrics for TaskSwitch, MIST, and ImageViewing data.
 
-Run with analysis/ as the working directory (or analysis/ on sys.path).
+Run with research/ as the working directory (or research/ on sys.path).
 """
 from __future__ import annotations
 

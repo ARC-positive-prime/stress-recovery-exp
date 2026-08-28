@@ -23,42 +23,19 @@ from typing import Optional
 
 from psychopy import core, event, gui, visual
 
+from config import DATA_DIR, FULLSCREEN, SCREEN_SIZE
+from config import image_set as _resolve_image_set
+from lsl import TriggerSender
+
 # ---------------------------------------------------------------------------
 # Configuration — adjust before running
 # ---------------------------------------------------------------------------
 
-# Set to "positive" or "negative" or "neutral" to select the image set
+# Default image set for standalone runs (`python image_viewing.py`).
+# experiment.py always passes an explicit image_set to run_task() instead.
+# Image-set paths/categories themselves live in config.json — see
+# config.image_set().
 IMAGE_SET = "positive"
-
-_IMAGE_SETS = {
-    "positive": {
-        "base_dir":   Path(r"C:\Users\ARCLP\Documents\Image dataset\EmoSet-118K\image\positive"),
-        "categories": ["amusement", "awe", "contentment", "excitement"],
-    },
-    "negative": {
-        "base_dir":   Path(r"C:\Users\ARCLP\Documents\Image dataset\EmoSet-118K\image\negative"),
-        "categories": ["anger", "disgust", "fear", "sadness"],
-    },
-    "neutral": {
-        # Combined pool: GAPED/N (89 usable images) + manually-curated OASIS
-        # neutral subset (96 images) — see doc/neutral_image_supplementation.md.
-        # Pooled evenly across the two sources by the existing category logic.
-        "base_dir":   None,
-        "categories": {
-            "gaped": Path(r"C:\Users\ARCLP\Documents\Image dataset\GAPED\N"),
-            "oasis": Path(r"C:\Users\ARCLP\Documents\Image dataset\OASIS_database_2016\images_neutral_filtered_manual_filtered"),
-        },
-    },
-    "sham": {
-        # Block/mosaic-scrambled images pooled evenly from positive/negative/neutral.
-        # Generate with generate_sham_images.py before selecting this condition.
-        "base_dir":   Path("sham_images"),
-        "categories": ["positive", "negative", "neutral"],
-    },
-}
-
-IMAGE_BASE_DIR = _IMAGE_SETS[IMAGE_SET]["base_dir"]
-CATEGORIES     = _IMAGE_SETS[IMAGE_SET]["categories"]
 
 IMAGE_DURATION  = 2.5   # seconds each image is shown
 ISI_DURATION    = 0.0   # seconds blank screen between images
@@ -74,10 +51,7 @@ IMAGE_SELECTION_SEED = 20240101
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
 LSL_STREAM_NAME = "ImageTask_Markers"
-DATA_DIR        = "data"
-
-FULLSCREEN  = True
-SCREEN_SIZE = [3840, 2400]
+# DATA_DIR, FULLSCREEN, SCREEN_SIZE come from config.py (machine-specific).
 
 # ---------------------------------------------------------------------------
 # EEG trigger codes
@@ -90,24 +64,7 @@ TRIGGERS = {
     "task_end":            99,
 }
 
-# ---------------------------------------------------------------------------
-# LSL trigger sender (gracefully disabled when pylsl is absent)
-# ---------------------------------------------------------------------------
-
-class TriggerSender:
-    def __init__(self) -> None:
-        try:
-            from pylsl import StreamInfo, StreamOutlet
-            info = StreamInfo(LSL_STREAM_NAME, "Markers", 1, 0, "int32", LSL_STREAM_NAME)
-            self._outlet = StreamOutlet(info)
-            logging.info("LSL outlet created: %s", LSL_STREAM_NAME)
-        except Exception as exc:
-            self._outlet = None
-            logging.warning("LSL unavailable (%s) — triggers will not be sent.", exc)
-
-    def send(self, code: int) -> None:
-        if self._outlet is not None:
-            self._outlet.push_sample([code])
+# TriggerSender is shared — see lsl.py.
 
 
 # ---------------------------------------------------------------------------
@@ -122,17 +79,18 @@ FIELDS = [
 
 
 class DataWriter:
-    def __init__(self, participant_id: str, session: str) -> None:
+    def __init__(self, participant_id: str, session: str, image_set: str = "") -> None:
         self.participant_id = participant_id
         self.session = session
         os.makedirs(DATA_DIR, exist_ok=True)
         ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        path = os.path.join(DATA_DIR, f"ImageViewing_{participant_id}_ses{session}_{ts}.csv")
-        self._fh = open(path, "w", newline="", encoding="utf-8")
+        suffix = f"_{image_set}" if image_set else ""
+        self.path = os.path.join(DATA_DIR, f"ImageViewing_{participant_id}_ses{session}{suffix}_{ts}.csv")
+        self._fh = open(self.path, "w", newline="", encoding="utf-8")
         self._writer = csv.DictWriter(self._fh, fieldnames=FIELDS)
         self._writer.writeheader()
         self._fh.flush()
-        logging.info("Data file: %s", path)
+        logging.info("Data file: %s", self.path)
 
     def write(self, row: dict) -> None:
         self._writer.writerow(row)
@@ -394,14 +352,16 @@ def run_task(
     session: str,
     image_set: str = IMAGE_SET,
     sender: Optional["TriggerSender"] = None,
-) -> None:
+) -> str:
     """Run the image viewing + rest phases on an existing window. Does not close the window.
 
     If `sender` is not given, creates its own outlet (standalone-run behavior);
     pass an existing TriggerSender to reuse an already-open LSL outlet so it
     exists for the whole experiment session, not just this phase.
+
+    Returns the path of the CSV data file written for this run.
     """
-    cfg            = _IMAGE_SETS[image_set]
+    cfg            = _resolve_image_set(image_set)
     pool           = _collect_images(cfg["base_dir"], cfg["categories"])
     fixed_sequence = _build_fixed_sequence(pool, IMAGE_DURATION, ISI_DURATION, VIEWING_PHASE_DURATION)
     sequence       = _order_for_participant(fixed_sequence, participant_id)
@@ -410,8 +370,8 @@ def run_task(
         len(sequence), image_set, VIEWING_PHASE_DURATION,
     )
     if sender is None:
-        sender = TriggerSender()
-    writer = DataWriter(participant_id, session)
+        sender = TriggerSender(LSL_STREAM_NAME)
+    writer = DataWriter(participant_id, session, image_set)
     try:
         _show_text_and_wait(
             win,
@@ -420,6 +380,7 @@ def run_task(
             "Press SPACE to begin.",
         )
         run_viewing_phase(win, sender, sequence, writer, image_set)
+        return writer.path
     finally:
         writer.close()
 
@@ -438,7 +399,8 @@ def main() -> None:
     logging.info("Participant: %s  Session: %s", participant_id, session)
 
     # --- Load image pool ---
-    pool = _collect_images(IMAGE_BASE_DIR, CATEGORIES)
+    cfg = _resolve_image_set(IMAGE_SET)
+    pool = _collect_images(cfg["base_dir"], cfg["categories"])
     fixed_sequence = _build_fixed_sequence(pool, IMAGE_DURATION, ISI_DURATION, VIEWING_PHASE_DURATION)
     sequence = _order_for_participant(fixed_sequence, participant_id)
     logging.info(
@@ -458,8 +420,8 @@ def main() -> None:
     )
     win.mouseVisible = False
 
-    sender = TriggerSender()
-    writer = DataWriter(participant_id, session)
+    sender = TriggerSender(LSL_STREAM_NAME)
+    writer = DataWriter(participant_id, session, IMAGE_SET)
 
     try:
         # --- Instructions ---

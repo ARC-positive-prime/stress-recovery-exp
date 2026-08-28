@@ -283,6 +283,90 @@ def compute_p2_band_power_epoched() -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
+# Participant 3
+# ---------------------------------------------------------------------------
+
+# P3's cleaned recording is a single continuous eegprep dataset (no
+# concatenation/window-rejection like P2, no separate clean_sample_mask file
+# like P1 -- clean_artifacts' ASR correction, not rejection, was used, so the
+# full continuous timeline is retained and no mask reconstruction is needed).
+P3_SET = REPO_ROOT / "data" / "eeg" / "p3" / "eeg_cleaned_eegprep.set"
+
+# Anchor: main.xdf header <datetime> (local wall clock, tz stripped) vs. the
+# Android_EEG stream's first LSL sample timestamp -- same anchoring approach
+# as P1_ANCHOR_WALL/P1_ANCHOR_LSL in reconstruct_markers.py, since P3's EEG
+# is likewise LSL-clocked and the phase timeline (from Experiment logs) is
+# wall-clock. P3_EEG_LAST_LSL bounds phase windows to the actual recording
+# (last analyzed phase's end runs ~7s past the last EEG sample).
+P3_ANCHOR_WALL = dt.datetime(2026, 7, 23, 17, 19, 42)
+P3_ANCHOR_LSL = 611293.1588264691
+P3_EEG_LAST_LSL = 616372.6816618786
+
+P3_SESSIONS = [
+    ("positive", [
+        dt.datetime(2026, 7, 23, 17, 19, 18, 391000), dt.datetime(2026, 7, 23, 17, 21, 36, 727000),
+        dt.datetime(2026, 7, 23, 17, 25, 44, 323000), dt.datetime(2026, 7, 23, 17, 28, 20, 130000),
+        dt.datetime(2026, 7, 23, 17, 33, 38, 817000), dt.datetime(2026, 7, 23, 17, 38, 47, 172000),
+        dt.datetime(2026, 7, 23, 17, 41, 48, 43000)]),
+    ("sham", [
+        dt.datetime(2026, 7, 23, 17, 41, 48, 43000), dt.datetime(2026, 7, 23, 17, 43, 58, 851000),
+        dt.datetime(2026, 7, 23, 17, 46, 44, 441000), dt.datetime(2026, 7, 23, 17, 49, 30, 148000),
+        dt.datetime(2026, 7, 23, 17, 54, 37, 769000), dt.datetime(2026, 7, 23, 17, 59, 46, 690000),
+        dt.datetime(2026, 7, 23, 18, 3, 5, 558000)]),
+    ("negative", [
+        dt.datetime(2026, 7, 23, 18, 3, 5, 558000), dt.datetime(2026, 7, 23, 18, 5, 16, 144000),
+        dt.datetime(2026, 7, 23, 18, 8, 26, 558000), dt.datetime(2026, 7, 23, 18, 10, 45, 289000),
+        dt.datetime(2026, 7, 23, 18, 15, 53, 71000), dt.datetime(2026, 7, 23, 18, 21, 0, 248000),
+        dt.datetime(2026, 7, 23, 18, 24, 0, 442000)]),
+    ("neutral", [
+        dt.datetime(2026, 7, 23, 18, 24, 0, 442000), dt.datetime(2026, 7, 23, 18, 26, 10, 578000),
+        dt.datetime(2026, 7, 23, 18, 29, 8, 709000), dt.datetime(2026, 7, 23, 18, 31, 30, 941000),
+        dt.datetime(2026, 7, 23, 18, 36, 38, 321000), dt.datetime(2026, 7, 23, 18, 41, 49, 442000),
+        dt.datetime(2026, 7, 23, 18, 44, 8, 265525)]),
+]
+
+
+def compute_p3_band_power_epoched() -> pd.DataFrame:
+    from eegprep.functions.popfunc.pop_loadset import pop_loadset
+
+    eeg = pop_loadset(str(P3_SET))
+    srate = float(eeg["srate"])
+    labels = [c["labels"] for c in eeg["chanlocs"]]
+    chan_idx = [labels.index(lbl) for lbl in FRONTAL_LABELS]
+
+    data = eeg["data"]  # (nbchan, pnts), full continuous recording, already in memory
+    orig_n = data.shape[1]
+    mask = np.ones(orig_n, dtype=bool)  # single continuous recording -- nothing to exclude
+
+    def data_getter(fs: int, fe: int) -> np.ndarray:
+        return np.asarray(data[chan_idx, fs:fe])
+
+    def wall2lsl(d: dt.datetime) -> float:
+        return P3_ANCHOR_LSL + (d - P3_ANCHOR_WALL).total_seconds()
+
+    def lsl2origidx(lsl_t: float) -> int:
+        return round((lsl_t - P3_ANCHOR_LSL) * srate)
+
+    all_rows = []
+    for cond, bounds in P3_SESSIONS:
+        phase_t0_cum = 0.0
+        for pi, phase in enumerate(PHASE_NAMES):
+            t_start, t_end = bounds[pi], bounds[pi + 1]
+            lsl_start, lsl_end = wall2lsl(t_start), min(wall2lsl(t_end), P3_EEG_LAST_LSL)
+            os_ = max(0, lsl2origidx(lsl_start))
+            oe_ = min(orig_n, lsl2origidx(lsl_end))
+            if oe_ - os_ >= 10 * srate:
+                df = _epoch_band_powers(data_getter, mask, os_, oe_, phase_t0_cum, srate, len(chan_idx))
+                if not df.empty:
+                    df.insert(0, "phase", phase)
+                    df.insert(0, "condition", cond)
+                    all_rows.append(df)
+            phase_t0_cum += (t_end - t_start).total_seconds()
+
+    return pd.concat(all_rows, ignore_index=True)
+
+
+# ---------------------------------------------------------------------------
 # Plotting
 # ---------------------------------------------------------------------------
 
@@ -292,6 +376,15 @@ BAND_COLORS = {
     "alpha": "tab:blue",
     "beta": "tab:orange",
     "gamma": "tab:red",
+}
+
+# Fixed color per condition, consistent across all 3 participants' figures
+# (P3 adds "sham", which P1/P2 don't have -- give it its own distinct color).
+CONDITION_COLORS = {
+    "neutral": "tab:gray",
+    "positive": "tab:green",
+    "negative": "tab:red",
+    "sham": "tab:blue",
 }
 
 
@@ -307,19 +400,46 @@ def plot_band_power_trajectory(df: pd.DataFrame, sessions: list, path, participa
     if len(conditions) == 1:
         axes = [axes]
 
-    for ax, (cond, bounds) in zip(axes, sessions):
+    # Precompute all conditions' ratio series first, since sharey=True links
+    # every panel's y-axis: a robust ylim has to be computed once, across all
+    # bands/conditions in the figure, and applied before any panel draws.
+    # Without this, matplotlib autoscales to each panel's own max, and a
+    # handful of extreme-but-not-quite-3.5-MAD points (gamma/delta ratios up
+    # to ~10-35x baseline are common even after MAD flagging) squash the
+    # bulk of the data -- which sits within roughly 0-3x baseline -- into a
+    # thin band near y=1, making bands visually indistinguishable.
+    ratio_series = {}
+    all_clean_ratios = []
+    for cond, _ in sessions:
         sub = df[df["condition"] == cond].sort_values("t_center_s")
         baseline = sub[sub["phase"] == "blank_baseline"]
-
         for band in BANDS:
             clean = sub[~sub[f"{band}_is_outlier"]]
             base_mean = baseline.loc[~baseline[f"{band}_is_outlier"], band].mean()
             if not np.isfinite(base_mean) or base_mean == 0:
+                ratio_series[(cond, band)] = None
                 continue
-            ax.plot(clean["t_center_s"] / 60, clean[band] / base_mean, ".",
+            ratio = clean[band] / base_mean
+            ratio_series[(cond, band)] = (clean["t_center_s"], ratio)
+            all_clean_ratios.append(ratio.to_numpy())
+
+    all_clean_ratios = np.concatenate(all_clean_ratios) if all_clean_ratios else np.array([1.0])
+    y_lo, y_hi = np.nanpercentile(all_clean_ratios, [1, 99])
+    pad = 0.05 * (y_hi - y_lo)
+    y_lo = max(0.0, y_lo - pad)
+    y_hi = y_hi + pad
+
+    for ax, (cond, bounds) in zip(axes, sessions):
+        for band in BANDS:
+            entry = ratio_series[(cond, band)]
+            if entry is None:
+                continue
+            t_center_s, ratio = entry
+            ax.plot(t_center_s / 60, ratio, ".",
                     color=BAND_COLORS[band], markersize=3, alpha=0.5, label=band)
 
         ax.axhline(1.0, color="gray", linestyle="--", linewidth=1.0)
+        ax.set_ylim(y_lo, y_hi)
 
         cum = 0.0
         ymax = ax.get_ylim()[1]
@@ -336,6 +456,68 @@ def plot_band_power_trajectory(df: pd.DataFrame, sessions: list, path, participa
     by_label = dict(zip(labels, handles))
     fig.legend(by_label.values(), by_label.keys(), loc="upper center", ncol=5, bbox_to_anchor=(0.5, 1.08), markerscale=3)
     fig.suptitle(f"Frontal (Fp1/Fp2/F3/F4/Fz) band power across the session -- {participant_label}", y=1.18)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_band_power_condition_comparison(df: pd.DataFrame, sessions: list, path, participant_label: str) -> None:
+    """One panel per BAND (small multiples), with each condition overlaid as
+    a phase-mean +/- SE line (ratio to that condition's own blank_baseline
+    mean), so conditions can be compared directly against each other within
+    a band -- complementary to plot_band_power_trajectory's one-panel-per-
+    condition raw-epoch-scatter view. Additive-only: does not touch that
+    function or its output files."""
+    conditions = [cond for cond, _ in sessions]
+    bands = list(BANDS)
+
+    # 2x3 grid (5 bands + 1 empty) reads better than a single 1x5 row: it
+    # keeps each panel wide/tall enough to distinguish overlapping condition
+    # lines and error bars, without shrinking font/marker sizes.
+    n_cols = 3
+    n_rows = 2
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(5.5 * n_cols, 4.5 * n_rows), sharex=True)
+    axes = axes.flatten()
+
+    x = np.arange(len(PHASE_NAMES))
+
+    for band, ax in zip(bands, axes):
+        for cond in conditions:
+            sub = df[df["condition"] == cond]
+            baseline = sub[sub["phase"] == "blank_baseline"]
+            base_mean = baseline.loc[~baseline[f"{band}_is_outlier"], band].mean()
+            if not np.isfinite(base_mean) or base_mean == 0:
+                continue
+            clean = sub[~sub[f"{band}_is_outlier"]]
+            ratio = clean[band] / base_mean
+
+            means = np.full(len(PHASE_NAMES), np.nan)
+            ses = np.full(len(PHASE_NAMES), np.nan)
+            for pi, phase in enumerate(PHASE_NAMES):
+                vals = ratio[clean["phase"] == phase]
+                if len(vals) == 0:
+                    continue
+                means[pi] = vals.mean()
+                ses[pi] = vals.std(ddof=1) / np.sqrt(len(vals)) if len(vals) > 1 else 0.0
+
+            color = CONDITION_COLORS.get(cond, "black")
+            ax.errorbar(x, means, yerr=ses, marker="o", markersize=4, capsize=3,
+                        color=color, label=cond, linewidth=1.5)
+
+        ax.axhline(1.0, color="gray", linestyle="--", linewidth=1.0)
+        ax.set_title(band)
+        ax.set_xticks(x)
+        ax.set_xticklabels(PHASE_NAMES, rotation=45, ha="right", fontsize=7)
+        ax.set_ylabel("Power / blank-baseline mean")
+
+    for ax in axes[len(bands):]:
+        ax.axis("off")
+
+    handles, labels = axes[0].get_legend_handles_labels()
+    by_label = dict(zip(labels, handles))
+    fig.legend(by_label.values(), by_label.keys(), loc="upper center", ncol=len(by_label),
+               bbox_to_anchor=(0.5, 1.04))
+    fig.suptitle(f"Frontal (Fp1/Fp2/F3/F4/Fz) band power by phase, condition comparison -- {participant_label}", y=1.1)
     fig.tight_layout()
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)

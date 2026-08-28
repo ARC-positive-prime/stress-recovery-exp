@@ -5,8 +5,8 @@ ses1 = pre-experiment task-switch baseline (no stressor), ses2/3/4 = MIST-stress
 blocks with image-viewing condition neutral / positive / negative respectively,
 run back-to-back in that fixed order. Continuous Zephyr BioHarness ECG/HR
 recording (`data/zephyr/2026_07_01-12_11_37/`) covers the entire session.
-Full pipeline and all output tables/plots are in `analysis/` (`run_all.py`
-regenerates everything into `analysis/output/`).
+Full pipeline and all output tables/plots are in `research/` (`run_all.py`
+regenerates everything into `research/output/`).
 
 **Important caveat up front:** this is an n=1, non-counterbalanced, single-day
 dataset — neutral/positive/negative always occur in that order (ses2→3→4), so
@@ -55,7 +55,7 @@ line per condition at that condition's own pre-MIST baseline HR.
   more than in raw mean HR, which stays fairly flat throughout.
 
 
-### Preprocessing (`analysis/loader.py`, `analysis/hrv.py`)
+### Preprocessing (`research/loader.py`, `research/hrv.py`)
 
 The Zephyr BioHarness exports two relevant streams from the single
 continuous recording in `data/zephyr/2026_07_01-12_11_37/`:
@@ -219,7 +219,7 @@ From `output/stress_recovery_effects.csv`:
 
 ## 4. Task-switch performance: post-stress vs. recovery
 
-### How these metrics are computed (`analysis/performance.py::compute_task_switch_metrics`)
+### How these metrics are computed (`research/performance.py::compute_task_switch_metrics`)
 
 Each row of `TaskSwitch_*.csv` is one trial with columns `accuracy` (0/1),
 `rt` (seconds), `timed_out` (0/1), `is_switch` (1 = switch trial, 0 = repeat
@@ -322,7 +322,7 @@ accurate than repeat/congruent trials.)
 
 ## 6. Concise numeric summary (accompanies the graphs)
 
-Computed by `analysis/compare.py::sdnn_pct_change_table`,
+Computed by `research/compare.py::sdnn_pct_change_table`,
 `::hr_recovery_latency_table`, and `::task_switch_numeric_summary`; raw
 tables in `output/sdnn_pct_change.csv`, `output/hr_recovery_latency.csv`,
 `output/task_switch_numeric_summary.csv`.
@@ -392,7 +392,7 @@ consecutive seconds (a single noisy dip doesn't count).
 SDNN can't be read off a single instant like HR — it's a dispersion
 statistic, so it's computed here from a sliding 60s window of RR intervals
 (stepped every 10s; same ≥30s sustained-crossing rule as §6.2, using
-`analysis/compare.py::sdnn_recovery_latency_table`). "Recovery" here means
+`research/compare.py::sdnn_recovery_latency_table`). "Recovery" here means
 SDNN *rising* back up to baseline (opposite direction from HR, since SDNN
 *drops* under stress).
 

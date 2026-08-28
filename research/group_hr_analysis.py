@@ -57,10 +57,14 @@ def per_participant_condition_table(participant: str) -> pd.DataFrame:
         baseline_entropy = get(BASELINE_PHASE_NUM, "shannon_entropy_norm")
         stress_entropy = get(STRESS_PHASE_NUM, "shannon_entropy_norm")
         recovery_entropy = get(RECOVERY_PHASE_NUM, "shannon_entropy_norm")
+        baseline_lf_hf = get(BASELINE_PHASE_NUM, "lf_hf_ratio")
+        stress_lf_hf = get(STRESS_PHASE_NUM, "lf_hf_ratio")
+        recovery_lf_hf = get(RECOVERY_PHASE_NUM, "lf_hf_ratio")
 
         hr_reactivity = stress_hr - baseline_hr
         rmssd_reactivity = stress_rmssd - baseline_rmssd
         entropy_reactivity = stress_entropy - baseline_entropy
+        lf_hf_reactivity = stress_lf_hf - baseline_lf_hf
         hr_recovery_pct = (
             (stress_hr - recovery_hr) / hr_reactivity * 100
             if hr_reactivity not in (0, np.nan) and not np.isnan(hr_reactivity)
@@ -83,6 +87,10 @@ def per_participant_condition_table(participant: str) -> pd.DataFrame:
             stress_entropy=stress_entropy,
             recovery_entropy=recovery_entropy,
             entropy_reactivity=entropy_reactivity,
+            baseline_lf_hf=baseline_lf_hf,
+            stress_lf_hf=stress_lf_hf,
+            recovery_lf_hf=recovery_lf_hf,
+            lf_hf_reactivity=lf_hf_reactivity,
         ))
     return pd.DataFrame(rows)
 

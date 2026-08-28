@@ -2,7 +2,7 @@
 
 Mirrors run_all.py (participant 1) but switches loader's active participant
 first and writes every output with a _p2 suffix so P1's existing
-analysis/output/ files aren't touched. ses5 is excluded (aborted Image
+research/output/ files aren't touched. ses5 is excluded (aborted Image
 Viewing phase, condition unknown -- see data/metadata/participant_conditions.json);
 EEG frontal-alpha analysis is out of scope here (no processed P2 EEG .set yet).
 """
@@ -51,4 +51,4 @@ if __name__ == "__main__":
     for cond in compare.CONDITION_SESSIONS:
         compare.plot_hr_timeseries_single(cond, OUT / f"hr_timeseries_{cond}_p2.png")
 
-    print("Done. P2 outputs in analysis/output/*_p2.*")
+    print("Done. P2 outputs in research/output/*_p2.*")

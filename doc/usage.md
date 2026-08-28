@@ -4,12 +4,22 @@
 
 The Montreal Imaging Stress Task (MIST) induces psychosocial stress through difficult mental arithmetic under time pressure combined with negative social comparison feedback. This script is the stress-induction module for an EEG experiment studying image exposure effects on stress recovery.
 
+> This page documents `mist.py` standalone. For the full 4-session experiment
+> (baseline → MIST → task-switch → image viewing → recovery, with condition
+> randomisation), see the root `README.md` and run `experiment.py` instead.
+
 ## Setup
 
 ### Prerequisites
 
 - Python 3.10 or later
 - [uv](https://docs.astral.sh/uv/) package manager
+
+### Configure
+
+Copy `config.example.json` to `config.json` at the repo root and fill in
+your image-dataset paths and display resolution — see the root `README.md`.
+The experiment will not start without this file.
 
 ### Install dependencies
 
@@ -19,7 +29,11 @@ uv sync
 
 This creates a virtual environment in `.venv/` and installs `psychopy` and `pylsl`.
 
-> **Note:** `pylsl` is required only if your lab uses Lab Streaming Layer for EEG triggers. If it is not installed the script runs normally and logs trigger codes to the console instead.
+> **Note:** By default (`hardware.require_lsl: true` in `config.json`) a
+> missing LSL recorder is a hard error, so a session never silently runs
+> without EEG markers being captured. Set `require_lsl` to `false` in
+> `config.json` for local development without a recorder attached — then a
+> missing `pylsl` install logs a warning and triggers are dropped instead.
 
 ### PsychoPy on Windows
 

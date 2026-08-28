@@ -23,6 +23,9 @@ from typing import Optional
 from psychopy import core, event, gui, visual
 from psychopy.hardware import keyboard
 
+from config import DATA_DIR, FULLSCREEN, SCREEN_SIZE, REPO_ROOT
+from lsl import TriggerSender as _SharedTriggerSender
+
 # ---------------------------------------------------------------------------
 # Configuration — adjust these before running
 # ---------------------------------------------------------------------------
@@ -43,15 +46,13 @@ ITI_MIN             = 0.5
 ITI_MAX             = 3.0
 
 LSL_STREAM_NAME     = "MIST_Markers"
-DATA_DIR            = "data"
+# DATA_DIR, FULLSCREEN, SCREEN_SIZE come from config.py (machine-specific).
 
 # Pre-verified question bank (see generate_question_bank.py). If present,
 # problems are drawn from here instead of generated on the fly; falls back
 # to on-the-fly generation for any level missing from the bank.
-QUESTION_BANK_PATH  = "question_bank.json"
+QUESTION_BANK_PATH  = REPO_ROOT / "question_bank.json"
 
-FULLSCREEN          = True   # set False for debugging
-SCREEN_SIZE         = [3840, 2400]   # match your monitor's native resolution
 SCREEN_ASPECT       = SCREEN_SIZE[0] / SCREEN_SIZE[1]   # used for circular dial layout
 
 # Set True to skip training and use the fallback RTs below (useful during testing)
@@ -357,34 +358,12 @@ def build_problem_pool(n_per_level: int) -> list[Problem]:
 # EEG trigger sender (LSL)
 # ---------------------------------------------------------------------------
 
-class TriggerSender:
+class TriggerSender(_SharedTriggerSender):
+    """Kept as a subclass (rather than a bare re-export) so `from mist import
+    TriggerSender` keeps working for the other modules that chain-import it,
+    while defaulting to this module's stream name."""
     def __init__(self, stream_name: str = LSL_STREAM_NAME):
-        self.outlet = None
-        self.enabled = False
-        try:
-            from pylsl import StreamInfo, StreamOutlet  # type: ignore
-            info = StreamInfo(
-                name=stream_name,
-                type="Markers",
-                channel_count=1,
-                nominal_srate=0,
-                channel_format="int32",
-                source_id="mist_markers",
-            )
-            self.outlet = StreamOutlet(info)
-            self.enabled = True
-            logging.info("LSL outlet created: %s", stream_name)
-        except Exception as exc:
-            logging.warning("LSL not available (%s). Triggers will be logged only.", exc)
-
-    def send(self, code: int) -> None:
-        if self.enabled:
-            self.outlet.push_sample([code])
-        logging.debug("TRIGGER %d", code)
-
-    # Alias used with win.callOnFlip
-    def _send_raw(self, code: int) -> None:
-        self.send(code)
+        super().__init__(stream_name)
 
 
 # ---------------------------------------------------------------------------

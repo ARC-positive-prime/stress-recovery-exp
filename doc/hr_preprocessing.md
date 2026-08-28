@@ -2,8 +2,8 @@
 
 Source: Zephyr BioHarness recording `data/zephyr/2026_07_01-12_11_37/`, one
 continuous session spanning ses1 (pre-experiment baseline) through ses2/3/4
-(neutral/positive/negative conditions). Implemented in `analysis/loader.py`
-(loading + artifact rejection) and `analysis/hrv.py` (metric computation).
+(neutral/positive/negative conditions). Implemented in `research/loader.py`
+(loading + artifact rejection) and `research/hrv.py` (metric computation).
 
 ## Input streams
 
@@ -91,6 +91,6 @@ continuous session spanning ses1 (pre-experiment baseline) through ses2/3/4
 
 The same pipeline (`loader.load_zephyr_rr(reject_artifacts=True)` →
 `hrv.compute_hrv_for_window`) backs every HRV number in
-`analysis/FINDINGS.md`, including the phase-aggregate tables, the
+`research/FINDINGS.md`, including the phase-aggregate tables, the
 sliding-window RMSSD/SDNN/LF-HF trajectory plots, and the recovery-latency
 calculations (threshold-crossing and bootstrap-TOST equivalence testing).

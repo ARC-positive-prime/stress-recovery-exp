@@ -31,21 +31,23 @@ import os
 from psychopy import core, event, gui, visual
 from psychopy.hardware import keyboard
 
-from task_switch import run_task as run_switch, SCREEN_SIZE, FULLSCREEN, TriggerSender as SwitchTriggerSender, LSL_STREAM_NAME as SWITCH_LSL_STREAM_NAME
-from mist_l5    import run_task as run_mist, TriggerSender as MistTriggerSender, LSL_STREAM_NAME as MIST_LSL_STREAM_NAME
-from image_viewing import run_task as run_images, TriggerSender as ImageTriggerSender
+from config import DATA_DIR, FULLSCREEN, SCREEN_SIZE
+import conditions
+from lsl import TriggerSender
+from task_switch import run_task as run_switch, LSL_STREAM_NAME as SWITCH_LSL_STREAM_NAME
+from mist_l5    import run_task as run_mist, LSL_STREAM_NAME as MIST_LSL_STREAM_NAME
+from image_viewing import run_task as run_images, LSL_STREAM_NAME as IMAGE_LSL_STREAM_NAME
 from baseline_arithmetic import load_level, load_time_limit
-from vas import run_task as run_vas, VASDataWriter, TriggerSender as VasTriggerSender, LSL_STREAM_NAME as VAS_LSL_STREAM_NAME
+from vas import run_task as run_vas, VASDataWriter, LSL_STREAM_NAME as VAS_LSL_STREAM_NAME
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
-IMAGE_SET      = "neutral"       # "positive" | "negative" | "neutral" | "sham"
+# Image condition is no longer a constant here — it's assigned per participant
+# by conditions.py (randomised once, persisted, one condition per session).
 BLANK_DURATION   = 5 * 60     # seconds of blank screen after image viewing
 BASELINE_DURATION = 2 * 60   # seconds of blank screen at the start (baseline)
 RUN_PRACTICE_TRIALS = False   # set False to skip practice trials for MIST and both Task-Switch blocks
 FIXATION_DURATION = 3.0      # seconds of fixation cross shown between phases
-
-DATA_DIR = "data"
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -86,13 +88,38 @@ def _fixation(win: visual.Window, duration: float = FIXATION_DURATION) -> None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
 
-    info = {"Participant ID": "", "Session": "1"}
-    dlg  = gui.DlgFromDict(info, title="Experiment", order=["Participant ID", "Session"])
+    info = {"Participant ID": ""}
+    dlg  = gui.DlgFromDict(info, title="Experiment", order=["Participant ID"])
     if not dlg.OK:
         core.quit()
 
     participant_id = str(info["Participant ID"]).strip() or "unknown"
-    session        = str(info["Session"]).strip()
+
+    # Condition + session are derived, not hand-typed: the 4-condition order
+    # is randomised once per participant and persisted (see conditions.py),
+    # and the session number is simply "how many of the 4 they've completed
+    # so far, plus one" — no more off-line bookkeeping of who ran what order.
+    image_condition = conditions.next_pending(participant_id)
+    if image_condition is None:
+        logging.info("Participant %s has already completed all 4 conditions.", participant_id)
+        print(f"Participant {participant_id} has already completed all 4 conditions. Nothing to run.")
+        core.quit()
+        return
+    session = str(conditions.next_session_number(participant_id))
+    order = conditions.assign_order(participant_id)
+
+    try:
+        import config as _config
+        import image_viewing as _iv
+        min_images = int(_iv.VIEWING_PHASE_DURATION / _iv.IMAGE_DURATION)
+        _config.validate_image_set(image_condition, min_images=min_images)
+    except Exception:
+        logging.exception(
+            "Image set '%s' failed validation — fix config.json before running.",
+            image_condition,
+        )
+        core.quit()
+        return
 
     try:
         mist_level = load_level(participant_id)
@@ -114,11 +141,15 @@ def main() -> None:
     # the terminal closes.
     os.makedirs(DATA_DIR, exist_ok=True)
     ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    log_path = os.path.join(DATA_DIR, f"Experiment_{participant_id}_ses{session}_{ts}.log")
+    log_path = os.path.join(DATA_DIR, f"Experiment_{participant_id}_ses{session}_{image_condition}_{ts}.log")
     file_handler = logging.FileHandler(log_path, encoding="utf-8")
     file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s: %(message)s"))
     logging.getLogger().addHandler(file_handler)
     logging.info("Log file: %s", log_path)
+    logging.info(
+        "Participant %s: session %s of %d, condition '%s' (full order: %s)",
+        participant_id, session, len(order), image_condition, order,
+    )
 
     win = visual.Window(
         size=SCREEN_SIZE, fullscr=FULLSCREEN, color="grey",
@@ -127,16 +158,35 @@ def main() -> None:
     win.mouseVisible = False
     kb = keyboard.Keyboard()
 
+    stim = visual.TextStim(
+        win,
+        text=(
+            f"Participant {participant_id} — session {session} of {len(order)}\n"
+            f"Condition: {image_condition}\n"
+            f"MIST level (from baseline): {mist_level}\n\n"
+            "Press SPACE to begin, or ESCAPE to abort."
+        ),
+        height=0.07, color="white", wrapWidth=1.6, alignText="center", units="norm",
+    )
+    stim.draw()
+    win.flip()
+    keys = event.waitKeys(keyList=["space", "escape"])
+    if "escape" in keys:
+        win.close()
+        core.quit()
+        return
+
     # Create all three marker outlets up front, before any phase runs, so a
     # recorder (e.g. LabRecorder) started once at the very beginning of the
     # session sees MIST_Markers/TaskSwitch_Markers/ImageTask_Markers already
     # present and captures all of them into one recording — instead of each
     # outlet only existing transiently while its own phase is executing.
-    mist_sender   = MistTriggerSender(MIST_LSL_STREAM_NAME)
-    switch_sender = SwitchTriggerSender(SWITCH_LSL_STREAM_NAME)
-    image_sender  = ImageTriggerSender()
-    vas_sender    = VasTriggerSender(VAS_LSL_STREAM_NAME)
+    mist_sender   = TriggerSender(MIST_LSL_STREAM_NAME)
+    switch_sender = TriggerSender(SWITCH_LSL_STREAM_NAME)
+    image_sender  = TriggerSender(IMAGE_LSL_STREAM_NAME)
+    vas_sender    = TriggerSender(VAS_LSL_STREAM_NAME)
     vas_writer    = VASDataWriter(participant_id, session)
+    image_source_file: str | None = None
 
     try:
         # 1. Blank baseline
@@ -168,8 +218,8 @@ def main() -> None:
         _fixation(win)
 
         # 4. Image viewing + 8-min rest (intervention)
-        logging.info("Phase 4: Image Viewing (%s)", IMAGE_SET)
-        run_images(win, participant_id, session, IMAGE_SET, sender=image_sender)
+        logging.info("Phase 4: Image Viewing (%s)", image_condition)
+        image_source_file = run_images(win, participant_id, session, image_condition, sender=image_sender)
 
         _fixation(win)
 
@@ -188,6 +238,11 @@ def main() -> None:
         run_switch(win, kb, participant_id, session, skip_practice=not RUN_PRACTICE_TRIALS, sender=switch_sender)
 
         _show_text(win, "The experiment is complete.\n\nThank you!\n\nPlease wait for the experimenter.")
+
+        # Only a run that reaches this point counts as complete — an aborted
+        # run (crash, escape) leaves the condition pending so it's offered
+        # again next time this participant is run.
+        conditions.record_completion(participant_id, session, image_condition, image_source_file or "")
 
     except Exception:
         logging.exception("Unhandled error — experiment aborted")
