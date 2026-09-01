@@ -39,23 +39,47 @@ condition, across 4 sessions.
 
 ## Running a participant
 
-Each participant needs a one-time baseline, then 4 experiment sessions (one
-per condition):
+**One run of `experiment.py` = one session = one condition.** It does *not*
+loop through all four conditions in a single run — you launch it once per
+session (typically on four separate days). What's automatic is the
+bookkeeping: you never pick or track the condition yourself.
+
+Each participant needs a one-time baseline, then `experiment.py` run four
+times:
 
 ```bash
 uv run python baseline_arithmetic.py   # once per participant — sets MIST difficulty
-uv run python experiment.py            # run 4 times, once per session
+uv run python experiment.py            # session 1 — auto-runs condition #1
+uv run python experiment.py            # session 2 — auto-runs condition #2
+uv run python experiment.py            # session 3 — auto-runs condition #3
+uv run python experiment.py            # session 4 — auto-runs condition #4
+uv run python experiment.py            # 5th time: prints "all 4 done", exits
 ```
 
-`experiment.py` only asks for the **Participant ID**. On a participant's
-first run, a condition order (positive / negative / neutral / sham) is
-randomised and saved to `data/metadata/condition_assignments.json`; each
-subsequent run automatically picks the next un-completed condition and
-session number — no hand-editing source or tracking order yourself. A
-confirmation screen shows the session number, condition, and MIST level
-before the session begins. Once all 4 conditions are done, running it again
-reports that and exits. A session that's aborted (crash or Escape) leaves
-its condition pending for next time.
+Every command above is identical. Each time it launches it asks for **only
+the Participant ID** (a PsychoPy dialog — type the same ID every time, e.g.
+`P001`, and click OK), then shows a confirmation screen with the participant
+and session number — press **SPACE** to start or **ESCAPE** to abort.
+
+### Worked example — participant `P001`
+
+| Step | Command | Dialog: Participant ID | What runs |
+|------|---------|------------------------|-----------|
+| Baseline | `uv run python baseline_arithmetic.py` | `P001` | Arithmetic staircase → writes `data/baseline_level_P001.json` |
+| Session 1 | `uv run python experiment.py` | `P001` | Order randomised & saved; runs condition #1 |
+| Session 2 | `uv run python experiment.py` | `P001` | Runs condition #2 |
+| Session 3 | `uv run python experiment.py` | `P001` | Runs condition #3 |
+| Session 4 | `uv run python experiment.py` | `P001` | Runs condition #4 — participant complete |
+
+On the **first** session, the condition order (positive / negative /
+neutral / sham) is randomised and saved to
+`data/metadata/condition_assignments.json`. Each later run reads that file,
+picks the next condition not yet marked complete, and uses the next session
+number — no hand-editing source or tracking order yourself. The condition
+is **not shown on screen** (the experimenter stays blind); it's recorded in
+the session log and the metadata file. A session that's aborted (crash or
+Escape) leaves its condition pending, so the next run retries the same one.
+Once all four are done, running it again just reports that and exits.
 
 ## Protocol walkthrough
 
