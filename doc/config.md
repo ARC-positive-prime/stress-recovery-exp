@@ -78,6 +78,17 @@ Set in `config.json`'s `display` block, not in source:
 
 The window uses normalised units (`norm`) and a grey background.
 
+## Image stimuli
+
+| Key | Description |
+|-----|-------------|
+| `image_root` | Folder containing one subfolder per condition — `positive/`, `negative/`, `neutral/`, `sham/` — each a flat folder of image files. This is the pre-assembled stimulus bundle (see README). Condition `X` is read from `image_root/X/`. |
+| `image_sets.<condition>` | Optional per-condition override. `{"base_dir": "<path>"}` points that one condition at a different flat folder; `{"base_dir": "<path>", "categories": ["sub1", "sub2"]}` reads named subfolders; a `{"categories": {"src": "<dir>"}}` map pools several independent folders (legacy form used before the bundle existed). Overrides win over `image_root`. |
+
+`experiment.py` validates the resolved folders at startup (enough image
+files present for the viewing phase) and reports what's missing before
+opening a window.
+
 ## CSV output columns
 
 | Column | Description |

@@ -1,25 +1,6 @@
 {
-  "image_sets": {
-    "positive": {
-      "base_dir": "<path>/EmoSet-118K/image/positive",
-      "categories": ["amusement", "awe", "contentment", "excitement"]
-    },
-    "negative": {
-      "base_dir": "<path>/EmoSet-118K/image/negative",
-      "categories": ["anger", "disgust", "fear", "sadness"]
-    },
-    "neutral": {
-      "base_dir": null,
-      "categories": {
-        "gaped": "<path>/GAPED/N",
-        "oasis": "<path>/OASIS_database_2016/images_neutral_filtered_manual_filtered"
-      }
-    },
-    "sham": {
-      "base_dir": "stimuli/sham_images",
-      "categories": ["positive", "negative", "neutral"]
-    }
-  },
+  "image_root": "<path to the downloaded image bundle: a folder containing positive/, negative/, neutral/ and sham/ subfolders>",
+
   "display": {
     "fullscreen": true,
     "screen_size": [1920, 1080],

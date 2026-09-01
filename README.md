@@ -13,7 +13,7 @@ condition, across 4 sessions.
 - [uv](https://docs.astral.sh/uv/) package manager
 - PsychoPy (installed via `uv sync`; see `doc/usage.md` for Windows-specific notes)
 - An LSL-compatible EEG recorder (e.g. LabRecorder) if you want markers captured — required by default, see Configure below
-- Three image datasets, obtained separately (not included in this repo — see licensing for each): [EmoSet-118K](https://vcc.tech/EmoSet) (positive/negative), [GAPED](https://www.unige.ch/cisa/gaped/), and [OASIS](https://db.tt/w3G1t3TR) (neutral)
+- The image stimulus bundle (not included in this repo). Download it here: **_&lt;download link — request from the study authors&gt;_**. It unpacks to a single folder containing four subfolders — `positive/`, `negative/`, `neutral/`, `sham/` — each a flat folder of image files. This is pre-assembled from EmoSet-118K, GAPED and OASIS (with phase-scrambled sham images derived from them); you do **not** need to download those source datasets yourself.
 
 ## Setup
 
@@ -22,20 +22,32 @@ condition, across 4 sessions.
    uv sync
    ```
 
-2. **Configure:** copy `config.example.json` to `config.json` and fill in
-   the paths to your image datasets:
+2. **Get the images:** download the stimulus bundle (see Prerequisites) and
+   unpack it anywhere on disk. You should end up with a folder like:
+   ```
+   mist_images/
+   ├── positive/   (image files)
+   ├── negative/   (image files)
+   ├── neutral/    (image files)
+   └── sham/       (image files)
+   ```
+
+3. **Configure:** copy `config.example.json` to `config.json` and edit it:
    ```bash
    cp config.example.json config.json
    ```
-   Edit `config.json`:
-   - `image_sets.positive.base_dir` / `image_sets.negative.base_dir` — EmoSet-118K category folders
-   - `image_sets.neutral.categories.gaped` / `.oasis` — see `doc/neutral_image_supplementation.md`
-   - `image_sets.sham.base_dir` — generate with `python generate_sham_images.py` after the above are set up (defaults to `stimuli/sham_images/`)
+   - `image_root` — the folder from step 2 that contains `positive/`,
+     `negative/`, `neutral/` and `sham/`. Each condition is read from
+     `image_root/<condition>/`.
    - `display.screen_size` / `display.fullscreen` — match your monitor
-   - `hardware.require_lsl` — `true` (default) fails fast if no LSL recorder/pylsl is available; set `false` for local development without one
+   - `hardware.require_lsl` — `true` (default) fails fast if no LSL
+     recorder/pylsl is available; set `false` for local development without one
 
-   `experiment.py` validates these paths at startup and reports exactly what's
-   missing before any window opens.
+   `experiment.py` validates `image_root` and each condition folder at
+   startup and reports exactly what's missing before any window opens.
+
+   To point one condition at a different folder, add an override, e.g.
+   `"image_sets": { "sham": { "base_dir": "/some/other/path" } }`.
 
 ## Running a participant
 

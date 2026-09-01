@@ -51,24 +51,30 @@ SCREEN_NUMBER: int = _display.get("screen", 0)
 _hardware = _raw.get("hardware", {})
 REQUIRE_LSL: bool = _hardware.get("require_lsl", True)
 
+# Single folder holding one subfolder per condition (positive / negative /
+# neutral / sham), e.g. the pre-sorted image bundle downloaded from the link
+# in the README. Individual conditions can still be pointed elsewhere via an
+# `image_sets` entry (see below), which overrides this.
+IMAGE_ROOT: Optional[Path] = _resolve(_raw.get("image_root"))
+
+# Optional per-condition overrides. Each entry may set:
+#   "base_dir"   — a flat folder of images for that condition, or
+#   "categories" — either a list of subfolder names under base_dir, or a
+#                  {source: dir} map to pool several folders (legacy form).
+# Anything not listed here falls back to IMAGE_ROOT/<name>.
 _IMAGE_SETS_RAW: dict = _raw.get("image_sets", {})
 
 
 def image_set(name: str) -> dict:
-    """Resolve one image-set entry from config.json to absolute/repo-relative
-    Paths. Raises with a clear, actionable message if the entry or its
-    directories are missing."""
-    if name not in _IMAGE_SETS_RAW:
-        raise KeyError(
-            f"No image_sets.{name!r} entry in config.json. "
-            f"Available: {sorted(_IMAGE_SETS_RAW)}"
-        )
-    entry = _IMAGE_SETS_RAW[name]
+    """Resolve one image-set entry to absolute/repo-relative Paths. Raises
+    with a clear, actionable message if the entry or its directories are
+    missing."""
+    entry = _IMAGE_SETS_RAW.get(name, {})
     base_dir = _resolve(entry.get("base_dir"))
     categories = entry.get("categories")
 
     if isinstance(categories, dict):
-        # neutral-style: {source_name: dir}
+        # legacy pooled form: {source_name: dir}
         resolved_categories = {k: _resolve(v) for k, v in categories.items()}
         for source, d in resolved_categories.items():
             if not d.exists():
@@ -78,12 +84,24 @@ def image_set(name: str) -> dict:
                 )
         return {"base_dir": None, "categories": resolved_categories}
 
-    if base_dir is None or not base_dir.exists():
+    if base_dir is None:
+        if IMAGE_ROOT is None:
+            raise FileNotFoundError(
+                f"Can't locate the '{name}' image condition: set \"image_root\" "
+                f"in config.json to the folder containing positive/ negative/ "
+                f"neutral/ sham/, or add an image_sets.{name}.base_dir entry."
+            )
+        base_dir = IMAGE_ROOT / name
+
+    if not base_dir.exists():
         raise FileNotFoundError(
-            f"config.json image_sets.{name}.base_dir points to a missing "
-            f"directory: {base_dir}. Fix this path before running the "
-            f"'{name}' condition."
+            f"The '{name}' image folder is missing: {base_dir}. Fix "
+            f"\"image_root\" or image_sets.{name}.base_dir in config.json."
         )
+
+    if categories is None:
+        # flat folder: every image file directly inside base_dir
+        return {"base_dir": base_dir, "categories": None}
     return {"base_dir": base_dir, "categories": list(categories)}
 
 
@@ -94,14 +112,21 @@ def validate_image_set(name: str, min_images: int) -> None:
     from image_viewing import IMAGE_EXTENSIONS  # local import avoids a cycle
 
     resolved = image_set(name)
+    base_dir = resolved["base_dir"]
+    categories = resolved["categories"]
     count = 0
-    if resolved["base_dir"] is not None:
-        for cat in resolved["categories"]:
-            d = resolved["base_dir"] / cat
+    if base_dir is not None and categories is None:
+        count = sum(
+            1 for p in base_dir.iterdir()
+            if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
+        )
+    elif base_dir is not None:
+        for cat in categories:
+            d = base_dir / cat
             if d.exists():
                 count += sum(1 for p in d.iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS)
     else:
-        for d in resolved["categories"].values():
+        for d in categories.values():
             count += sum(1 for p in d.rglob("*") if p.suffix.lower() in IMAGE_EXTENSIONS)
 
     if count < min_images:
