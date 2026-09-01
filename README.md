@@ -98,11 +98,18 @@ immediately after MIST, and after the recovery period.
 ### Phase 2 — MIST L5 (~5 min)
 
 Montreal Imaging Stress Task at maximum difficulty: 4-operand timed
-arithmetic entered on a 0–9 dial, with a countdown timer and a tri-colour
-performance bar rigged so the participant sits mostly in the red zone.
-Background white noise plays throughout as an additional stressor. This is
-the stress-induction phase; MIST level and per-trial time limit come from
-the participant's baseline run.
+arithmetic, with a countdown timer and a tri-colour performance bar rigged
+so the participant sits mostly in the red zone. Background white noise
+plays throughout as an additional stressor. This is the stress-induction
+phase; MIST level and per-trial time limit come from the participant's
+baseline run.
+
+**Responding:** the participant presses a number key (0–9) to select that
+digit, which highlights on the on-screen dial. The answer is always a
+single digit. Pressing a different number key replaces the selection;
+Backspace clears it. Pressing **Enter** submits the highlighted digit —
+the response can be changed freely until then. If the countdown reaches
+zero first, the trial auto-submits as a timeout (counted as incorrect).
 
 ![MIST L5 trial](doc/screenshots/05_mist.png)
 
