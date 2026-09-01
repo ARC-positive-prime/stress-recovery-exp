@@ -64,15 +64,43 @@ NOISE_DURATION = 15 * 60  # seconds
 
 # ── Background noise ─────────────────────────────────────────────────────────
 
+def _output_sample_rate() -> int:
+    """The rate PsychoPy's audio backend will actually output at.
+
+    Generating the noise at any other rate makes PsychoPy resample the whole
+    clip on load — an FFT over tens of millions of samples that allocates
+    multi-GB complex buffers and crashes with ``std::bad_alloc``.
+    """
+    try:
+        probe = sound.Sound(value=np.zeros(16, dtype=np.float32), stereo=True)
+        rate = int(getattr(probe, "sampleRate", 0) or 0)
+        if rate > 0:
+            return rate
+    except Exception:
+        pass
+    return NOISE_SAMPLE_RATE
+
+
 def _start_white_noise() -> Optional[sound.Sound]:
-    """Generate a long white-noise clip and play it once as a background stressor."""
-    rng = np.random.default_rng()
-    n_samples = int(NOISE_DURATION * NOISE_SAMPLE_RATE)
-    samples = rng.uniform(-1.0, 1.0, n_samples).astype(np.float32)
-    noise = sound.Sound(value=samples, sampleRate=NOISE_SAMPLE_RATE, stereo=True)
-    noise.setVolume(WHITE_NOISE_VOLUME)
-    noise.play()
-    return noise
+    """Generate a long white-noise clip and play it once as a background stressor.
+
+    Returns None (and logs) if audio can't be initialised, so a missing or
+    broken sound device never aborts the experiment.
+    """
+    try:
+        rate = _output_sample_rate()
+        rng = np.random.default_rng()
+        n_samples = int(NOISE_DURATION * rate)
+        # Explicit (n, 2) stereo array at the output rate: no channel up-mix,
+        # no resample, no giant FFT on load.
+        samples = rng.uniform(-1.0, 1.0, size=(n_samples, 2)).astype(np.float32)
+        noise = sound.Sound(value=samples, sampleRate=rate, stereo=True)
+        noise.setVolume(WHITE_NOISE_VOLUME)
+        noise.play()
+        return noise
+    except Exception:
+        logging.exception("Could not start background white noise — continuing without it")
+        return None
 
 # ── Control ───────────────────────────────────────────────────────────────────
 

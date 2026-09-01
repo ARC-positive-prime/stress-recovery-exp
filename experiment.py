@@ -160,10 +160,11 @@ def main() -> None:
 
     stim = visual.TextStim(
         win,
+        # Deliberately does NOT show the image condition on screen — the
+        # experimenter running the session should stay blind to it. The
+        # condition, session and MIST level are still written to the log file.
         text=(
-            f"Participant {participant_id} — session {session} of {len(order)}\n"
-            f"Condition: {image_condition}\n"
-            f"MIST level (from baseline): {mist_level}\n\n"
+            f"Participant {participant_id} — session {session} of {len(order)}\n\n"
             "Press SPACE to begin, or ESCAPE to abort."
         ),
         height=0.07, color="white", wrapWidth=1.6, alignText="center", units="norm",
