@@ -1,0 +1,22 @@
+Stack: Python 3.10, managed with uv. Dependencies are psychopy and pylsl. The optional analysis group adds numpy, pandas, scipy, matplotlib, mne and openpyxl.
+
+Design: Each participant does a one-time baseline, then 4 sessions. Each session runs one image condition (positive, negative, neutral or sham). The order is randomised once, seeded from the participant ID, and the experimenter stays blind to it.
+
+Session flow (~23 min):
+
+Blank screen, 2 min
+VAS rating
+MIST L5 stress task, ~5 min
+VAS rating
+Task-switch, ~3 min
+Image viewing, 5 min (2.5 s per image)
+Blank recovery, 5 min
+VAS rating
+Task-switch, ~3 min
+A 3 s fixation cross separates the phases.
+
+Resume behaviour: Only a run that reaches the completion screen is marked done. An aborted run leaves its condition pending for the next launch.
+
+Stimuli: Images come from EmoSet-118K, GAPED and OASIS, plus phase-scrambled sham images. They are read from image_root/<condition>/.
+
+Other code: research/ holds analysis scripts for the pilot data (EEG bands, HRV, task-switch stats, plots). doc/ has flow docs and screenshots. question_bank.json is the arithmetic question bank.
